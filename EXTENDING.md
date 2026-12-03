@@ -271,6 +271,21 @@ sts/ds/ing/netpol/hpa/pvc/all, `-o wide`), `describe`, `logs` (`--previous`),
 `delete pod`, `apply -f`, `exec`, `top`, plus `help`/`ls`/`clear`/`hint`.
 Kuch aur chahiye (scale, rollout, argocd, koi bhi command)? → `responses` mein regex se script karo.
 
+### 📖 Hint seedhi + poora solution (2026-12-03)
+
+```js
+hints: [ 'Hint 1 — KAHAN dekho (command/jagah)', 'Hint 2 — KYA galat hai (bina poora jawab diye)' ],
+solution: [ 'kubectl describe pod …', { edit: 'x.yaml', change: [['a', 'b']] }, 'kubectl apply -f x.yaml', 'kubectl get pods' ],
+why: [ 'describe ke Events mein asli error dikhta hai', '…', '…', 'fix ke baad jaanch — Running aur Ready' ],  // solution jitni lambi
+cause: 'Asli wajah 1–2 line mein (HTML)',
+```
+
+- Saare `hints` use hone ke baad **📖 Poora solution samjhao** button aata hai (−15 XP): pehle `cause`, phir har step + "Kyun"
+  + "⤵ Input mein daalo". Jeetne ke baad yeh free hai.
+- Hints ki apni ginti hai (`sim.hintIdx`) — 🆘 agla command dabane se koi hint chhootta nahi.
+- Validator: `why` ho toh lambai = `solution`, har line ≥ 8 akshar, `cause` ho, aur ≥ 2 hints. 🚨 `incidents` track ke
+  har terminal mission mein `why` zaroori hai.
+
 ### ✏️ YAML fix editor (2026-11-23) — learner khud YAML badalta hai
 
 ```js

@@ -131,7 +131,55 @@ KG.renderers.terminal = function renderTerminal(stage, arena, onDone) {
     btns.appendChild(nextBtn);
   }
 
-  arena.append(goalBox, term, btns, palette);
+  /* 📖 Hint seedhi ka aakhri kadam: saare hints ke baad poora solution, har step ke saath "kyun".
+     Mission mein `why: [...]` (solution ke har step ke liye ek line) aur `cause: 'HTML'` (asli wajah) do.
+     Jeetne ke baad yeh free hai — saaf solution dobara padhne ke liye. */
+  const walk = el('div', 'term-walk');
+  walk.style.display = 'none';
+  let walkBtn = null;
+  const hasWalk = Array.isArray(stage.why) && stage.why.length;
+  if (hasWalk) {
+    walkBtn = el('button', 'btn small ghost term-walk-btn', `📖 Poora solution samjhao (−${KG.HINT_COST * 3} XP)`);
+    walkBtn.onclick = () => showWalk();
+    btns.appendChild(walkBtn);
+  }
+  const hintsLeft = () => typeof stage.hintsFor !== 'function' && (sim.hintIdx || 0) < (stage.hints || []).length;
+  function syncWalkBtn() {
+    if (!walkBtn) return;
+    if (sim.done && !sim.walkSeen) walkBtn.textContent = '📖 Poora solution samjhao (free)';
+    walkBtn.style.display = (sim.done || sim.walkSeen || !hintsLeft()) ? '' : 'none';
+  }
+  function showWalk() {
+    if (walk.style.display !== 'none') { walk.style.display = 'none'; return; }
+    if (!sim.walkSeen && !sim.done) sim.hintsUsed += 3;
+    sim.walkSeen = true;
+    walkBtn.textContent = '📖 Solution chhupao';
+    walk.innerHTML = '';
+    if (stage.cause) walk.appendChild(el('div', 'tw-cause', '🎯 <b>Asli wajah:</b> ' + stage.cause));
+    const list = el('ol', 'tw-steps');
+    (stage.solution || []).forEach((step, i) => {
+      const li = el('li', 'tw-step');
+      const isEdit = step && typeof step === 'object' && step.edit;
+      const cmd = isEdit ? 'vi ' + step.edit : String(step);
+      li.appendChild(el('code', 'tw-cmd', escapeHtml(cmd)));
+      if (isEdit) li.appendChild(el('div', 'tw-edit', (step.change || []).map(([a, b]) =>
+        `<code>${escapeHtml(a)}</code> → <code>${escapeHtml(b)}</code>`).join('<br>') + '<br><small>(editor mein badlo, phir 💾 Save)</small>'));
+      if (stage.why[i]) li.appendChild(el('div', 'tw-why', '<b>Kyun:</b> ' + stage.why[i]));
+      if (!sim.done) {
+        const put = el('button', 'tp-chip', '⤵ Input mein daalo');
+        put.onclick = () => { input.value = cmd; input.focus(); };
+        li.appendChild(put);
+      }
+      list.appendChild(li);
+    });
+    walk.appendChild(list);
+    if (!sim.done) walk.appendChild(el('div', 'tp-note', 'Ab yeh commands khud chalao — chalaane se hi haath mein baithta hai.'));
+    walk.style.display = '';
+    walk.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+  syncWalkBtn();
+
+  arena.append(goalBox, term, btns, palette, walk);
 
   /* ---------- ✏️ YAML fix editor: `vi <file>` → badlo → 💾 Save → kubectl apply -f <file> ----------
      Terminal ke andar hi khulta hai (input line chhup jaati hai). Tab = 2 space (YAML mein tab mana),
@@ -320,9 +368,14 @@ KG.renderers.terminal = function renderTerminal(stage, arena, onDone) {
       return;
     }
     const hints = stage.hints || [];
-    if (sim.hintsUsed >= hints.length) { print('hint', '💡 Aur hints nahi hain — tum kar sakte ho!'); return; }
-    print('hint', `💡 Hint ${sim.hintsUsed + 1}: ${hints[sim.hintsUsed]}`);
-    sim.hintsUsed++;
+    sim.hintIdx = sim.hintIdx || 0;   // apni ginti — 🆘 (jo hintsUsed +2 karta hai) hint ka kram nahi khiskaata
+    if (sim.hintIdx >= hints.length) {
+      print('hint', hasWalk ? '💡 Aur hints nahi hain. Ab bhi atke ho? 📖 Poora solution samjhao dabao.' : '💡 Aur hints nahi hain — tum kar sakte ho!');
+      return;
+    }
+    print('hint', `💡 Hint ${sim.hintIdx + 1}: ${hints[sim.hintIdx]}`);
+    sim.hintIdx++; sim.hintsUsed++;
+    syncWalkBtn();
   }
 
   /* 🆘 solution ka pehla command jo learner ne abhi tak (kram mein) nahi chalaya */
@@ -639,6 +692,7 @@ KG.renderers.terminal = function renderTerminal(stage, arena, onDone) {
         <div class="sum-title">Mission complete! +${xp} XP${sim.hintsUsed ? ` (${sim.hintsUsed} hint use hue)` : ' — bina hint ke! 🔥'}</div>
         <div class="sum-detail" style="text-align:left;line-height:1.6;margin-top:8px">${stage.successText || ''}</div>`;
       arena.appendChild(win);
+      syncWalkBtn();
       win.scrollIntoView({ behavior: 'smooth', block: 'center' });
       setTimeout(() => onDone({ firstTry: sim.hintsUsed === 0 ? 1 : 0, total: 1 }), 300);
     }

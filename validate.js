@@ -1865,6 +1865,36 @@ t('flow player: "Wapas" jaakar wahi sawal dobara nahi poochha jaata (XP/firstTry
   btn(/Aage badho/).click();
   assert(done && done.firstTry === 1 && done.total === 1, 'flow ka score galat: ' + JSON.stringify(done));
 });
+t('📖 hint seedhi: why[] = har solution step ki "kyun", cause + 2 hints; 🚨 incidents track mein zaroori', () => {
+  const bad = [];
+  KG.tracks.forEach(tr => KG.levelsOf(tr).forEach(l => l.stages.filter(x => x.type === 'terminal').forEach((m, i) => {
+    const at = l.id + ' terminal#' + i;
+    if (!m.why) { if (tr.id === 'incidents') bad.push(at + ': incidents mission mein why[] nahi'); return; }
+    if (!Array.isArray(m.why) || m.why.length !== (m.solution || []).length) bad.push(at + ': why[] ki lambai solution jitni nahi');
+    else m.why.forEach((w, k) => { if (typeof w !== 'string' || w.trim().length < 8) bad.push(at + ': why[' + k + '] khaali/chhota'); });
+    if (typeof m.cause !== 'string' || m.cause.trim().length < 20) bad.push(at + ': cause (asli wajah) nahi');
+    if ((m.hints || []).length < 2) bad.push(at + ': hint seedhi ke liye kam se kam 2 hints chahiye');
+  })));
+  assert(bad.length === 0, bad.join('\n'));
+  // engine: button pehle chhupa, saare hints ke baad dikhe, click → cause + har step + kyun
+  const tasks = [{ text: 'pods dekho', check: s => s.history.some(h => /get pods/.test(h)) }];
+  const m = { type: 'terminal', goal: 'x', tasks, success: KG.allOf(tasks), cluster: { pods: [] },
+    hints: ['h1', 'h2'], solution: ['kubectl get pods'], why: ['pods ki haalat dikhti hai'], cause: 'test ki asli wajah yahan hai' };
+  const arena = document.createElement('div');
+  KG.renderers.terminal(m, arena, () => {});
+  const tx = n => (n._text || '') + (n._html || '') + (n.children || []).map(tx).join(' ');
+  const btns = arena.children.find(c => c.classList && c.classList.contains('term-btns'));
+  const wb = btns.children.find(b => /Poora solution/.test(tx(b)));
+  assert(wb && wb.style.display === 'none', '📖 button shuru mein chhupa hona chahiye');
+  const hb = btns.children.find(b => /Hint/.test(tx(b)));
+  hb.click(); assert(wb.style.display === 'none', '1 hint ke baad abhi chhupa rehna chahiye');
+  hb.click(); assert(wb.style.display !== 'none', '2 hints ke baad 📖 button dikhna chahiye');
+  wb.click();
+  const walk = arena.children.find(c => c.classList && c.classList.contains('term-walk'));
+  assert(walk && walk.style.display !== 'none', 'walk panel nahi khula');
+  const txt = tx(walk);
+  assert(/test ki asli wajah/.test(txt) && /pods ki haalat/.test(txt) && /kubectl get pods/.test(txt), 'walk panel mein cause/step/kyun nahi: ' + txt);
+});
 t('har terminal mission apne solution: [...] se poora hota hai (asli renderer, headless)', () => {
   const missing = []; let n = 0;
   KG.tracks.forEach(tr => KG.levelsOf(tr).forEach(l => {

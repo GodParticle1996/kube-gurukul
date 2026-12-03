@@ -1345,6 +1345,13 @@ button:focus:not(:focus-visible) { outline: none; }
   font-family: 'Cascadia Code', 'Fira Code', Consolas, monospace; font-size: .82rem; cursor: pointer;
 }
 .tp-chip:hover { border-color: var(--accent); color: var(--text); }
+.term-walk { margin-top: 10px; background: var(--panel); border: 1px solid var(--accent); border-radius: 12px; padding: 12px 14px; }
+.tw-cause { line-height: 1.6; margin-bottom: 10px; }
+.tw-steps { margin: 0 0 8px; padding-left: 22px; }
+.tw-step { margin-bottom: 12px; line-height: 1.55; }
+.tw-cmd { display: inline-block; background: #05080f; color: #a8e6cf; border-radius: 6px; padding: 3px 8px; font-size: .86rem; overflow-wrap: anywhere; }
+.tw-edit { font-size: .86rem; margin: 4px 0; overflow-wrap: anywhere; }
+.tw-why { font-size: .9rem; color: var(--text); margin: 4px 0 6px; }
 .fl-step.future { display: none; }
 .fl-left { align-self: center; font-size: .82rem; color: var(--muted); margin-left: auto; }
 

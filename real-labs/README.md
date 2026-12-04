@@ -3,8 +3,8 @@
 **Simulator mein seekha, ab asli cluster par karo.** Har lab ek *toota hua* production scenario hai:
 tum diagnose karte ho, fix karte ho, aur `./verify.sh` batata hai ki sach mein theek hua — ❌ par **hint** milta hai, jawab nahi.
 
-> ✅ **Saare 19 labs** ek asli 3-node **kind** cluster par chala ke test kiye gaye hain — broken state, beech ke fixes,
-> solution, aur `verify.sh` (fix se pehle ❌, baad mein ✅). Aakhri poora test: **2026-11-24** — kind v0.33.0,
+> ✅ **Saare 23 labs** ek asli 3-node **kind** cluster par chala ke test kiye gaye hain — broken state, beech ke fixes,
+> solution, aur `verify.sh` (fix se pehle ❌, baad mein ✅). Labs 20–23 (🚨 Prod Incidents) ka test: **2026-12-03**. Labs 01–19 ka aakhri poora test: **2026-11-24** — kind v0.33.0,
 > Kubernetes v1.37.0, kubectl v1.37.2, Helm v4.3.2, Docker 29.1.3. (Lab 01–15 pehle Kubernetes v1.32 par bhi chale the.)
 
 ## ⚡ Setup (ek baar, ~3 min)

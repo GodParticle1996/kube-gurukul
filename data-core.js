@@ -165,4 +165,12 @@ KG.tracks = [
     formula: 'Status → describe/events → logs → root cause → fix (guess kabhi nahi)',
     alwaysUnlocked: true,   // troubleshooting kabhi bhi kaam aata hai
   },
+  {
+    id: 'incidents', group: 'scenario', icon: '🚨',
+    name: 'Prod Incidents — ChaiPay ki raatein',
+    blurb: 'ChaiPay par payment atki hai. Terminal mein wajah dhoondo, fix lagao aur customer ki request dobara chalao.',
+    certTitle: 'INCIDENT JAASOOS', certSub: 'Certificate of Production Incident Diagnosis',
+    motto: 'Pehle customer ki dikkat dekho. Fix ke baad wahi kaam dobara chalao.',
+    formula: 'Dikkat → jaanch → wajah → fix → dobara check', alwaysUnlocked: true,
+  },
 ];

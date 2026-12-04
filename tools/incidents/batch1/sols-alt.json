@@ -1,0 +1,70 @@
+{
+  "inc-loopback|t0": [
+    "kubectl exec -n payments client -- wget -qO- http://pay-api/",
+    "kubectl exec client -- wget http://pay-api/",
+    "kubectl exec client -- curl -s http://pay-api/",
+    "kubectl get endpointslice -l kubernetes.io/service-name=pay-api",
+    "kubectl exec client -- curl -sS 10.244.2.3:8080",
+    "kubectl exec deploy/pay-api -- python -c \"from urllib.request import urlopen; print(urlopen('http://127.0.0.1:8080/').status)\"",
+    "kubectl exec deploy/pay-api -- netstat -tulpn",
+    "kubectl exec deploy/pay-api -- netstat -tlp",
+    {
+      "edit": "pay-api.yaml",
+      "change": [
+        [
+          "args: [\"-m\", \"http.server\", \"8080\", \"--bind\", \"127.0.0.1\"]",
+          "args: [\"-m\", \"http.server\", \"8080\"]"
+        ]
+      ]
+    },
+    "kubectl apply -f pay-api.yaml",
+    "kubectl exec deploy/pay-api -- netstat -tln",
+    "kubectl exec client -- curl -sS http://pay-api/nope",
+    "kubectl exec client -- wget -qO- http://pay-api/nope",
+    "kubectl logs deploy/pay-api",
+    "kubectl logs deploy/pay-api",
+    "kubectl exec client -- curl -si http://pay-api/"
+  ],
+  "inc-mount-mask|t0": [
+    "kubectl exec client -- wget -qO- http://pay-api/",
+    "kubectl logs deploy/pay-api",
+    "kubectl exec deploy/pay-api -- ls -l /usr/share/nginx/html",
+    "kubectl exec deploy/pay-api -- ls /usr/share/nginx/html",
+    "kubectl exec image-check -- ls /usr/share/nginx/html",
+    {
+      "edit": "pay-api.yaml",
+      "change": [
+        [
+          "          mountPath: /usr/share/nginx/html\n",
+          "          mountPath: /usr/share/nginx/html/promo/banner.txt\n          subPath: banner.txt\n"
+        ]
+      ]
+    },
+    "kubectl apply -f pay-api.yaml",
+    "kubectl exec deploy/pay-api -- ls -la /usr/share/nginx/html",
+    "kubectl describe pod pay-api-74d59b6fb8-znk4q",
+    "kubectl exec client -- curl -s http://pay-api/nope",
+    "kubectl exec client -- curl -sI http://pay-api/",
+    "kubectl exec client -- wget -qO- pay-api/promo/banner.txt"
+  ],
+  "inc-secret-lf|t0": [
+    "kubectl logs deploy/notify",
+    "kubectl exec deploy/notify -- od -c /auth/token",
+    "kubectl delete secret auth",
+    "kubectl exec deploy/notify -- wc -c /auth/token",
+    "kubectl exec deploy/notify -- python /app/receipt.py --once",
+    "kubectl create secret generic auth --from-literal=token=test-key",
+    "kubectl exec deploy/notify -- wc -c /auth/token",
+    "kubectl exec deploy/notify -- python /app/receipt.py --once"
+  ],
+  "inc-job-sidecar|t0": [
+    "kubectl get jobs",
+    "kubectl logs rep-old-kqr9h -c settle",
+    "kubectl describe pod rep-old-kqr9h",
+    "kubectl patch cronjob ledger-close --type=json --patch-file=sidecar.json",
+    "kubectl create job rep-new --from=cronjob/ledger-close",
+    "kubectl get pods",
+    "kubectl describe pod -l job-name=rep-new",
+    "kubectl get job rep-new"
+  ]
+}

@@ -1,0 +1,52 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab20
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: checkout, namespace: lab20}
+data:
+  index.html: "ChaiPay checkout\n"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: pay-api, namespace: lab20}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: pay-api}
+  template:
+    metadata:
+      labels: {app: pay-api}
+    spec:
+      containers:
+      - name: pay-api
+        image: python:3.12-alpine
+        command: [python]
+        args: ["-m", "http.server", "8080", "--bind", "127.0.0.1"]
+        readinessProbe:
+          exec:
+            command: [python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8080/',timeout=2).close()"]
+          timeoutSeconds: 3
+        workingDir: /checkout
+        volumeMounts: [{name: page, mountPath: /checkout, readOnly: true}]
+      volumes:
+      - name: page
+        configMap: {name: checkout}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: pay-api, namespace: lab20}
+spec:
+  selector: {app: pay-api}
+  ports: [{port: 80, targetPort: 8080}]
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: client, namespace: lab20}
+spec:
+  containers:
+  - name: client
+    image: curlimages/curl:8.11.1
+    command: ["sleep", "infinity"]

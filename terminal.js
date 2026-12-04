@@ -763,7 +763,8 @@ KG.renderers.terminal = function renderTerminal(stage, arena, onDone) {
       if (m) {
         if (r.mutate) r.mutate(sim, m);
         const text = typeof r.out === 'function' ? r.out(sim, m) : r.out;
-        if (text) print(r.err ? 'err' : 'ok', text);
+        if (text && typeof text === 'object' && text.err) print('err', text.err);
+        else if (text) print(r.err ? 'err' : 'ok', text);
         return;
       }
     }

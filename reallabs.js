@@ -84,6 +84,14 @@ kubectl delete ns lab14 lab14-legacy --ignore-not-found` },
     concept: 'Label hatao → Service aur ReplicaSet se alag; deny-all NetworkPolicy; saboot pehle',
     decision: 'Hack hua pod: delete ya quarantine?', levels: ['sec-boss', 'sec-runtime'], trees: ['netsec'],
     start: 'kubectl apply -f setup.yaml\n./attack.sh                # ek notify pod ko "hack" karta hai aur alert dikhata hai' },
+  { id: '20-loopback', num: '20', icon: '🌐', title: 'Pod ke andar hi chala', mins: 10,
+    concept: 'Service se Pod IP tak connection', decision: 'Service port badlein ya app ka listener?', levels: ['inc-loopback'], trees: [] },
+  { id: '21-mount-mask', num: '21', icon: '📂', title: 'Banner aaya, checkout gayab', mins: 10,
+    concept: 'ConfigMap aur image ki files', decision: 'Kaunsi directory mount ke neeche chhup gayi?', levels: ['inc-mount-mask'], trees: [] },
+  { id: '22-secret-lf', num: '22', icon: '🔑', title: 'Token mein ek byte extra', mins: 12,
+    concept: 'Secret ke bytes aur HTTP 401', decision: 'Token dikhaye bina aakhri byte kaise jaanchein?', levels: ['inc-secret-lf'], trees: [] },
+  { id: '23-job-sidecar', num: '23', icon: '🧾', title: 'Report bani, Job abhi zinda', mins: 15,
+    concept: 'Job completion aur native sidecar', decision: 'Report ke baad kaunsa container chalta raha?', levels: ['inc-job-sidecar'], trees: [] },
 ];
 
 KG.realLabsForLevel = levelId => KG.realLabs.filter(l => (l.levels || []).includes(levelId));
@@ -132,8 +140,8 @@ KG.realLabsForLevel = levelId => KG.realLabs.filter(l => (l.levels || []).includ
       <h2>🧪 Real Cluster Labs — <span class="glow">ab asli cluster par</span></h2>
       <p>Simulator mein seekha, ab <b>kind</b> cluster par karo. Har lab ek toota hua production scenario hai —
       tum diagnose + fix karte ho, aur <code>./verify.sh</code> batata hai sach mein theek hua ya nahi
-      (❌ par <b>hint</b>, jawab nahi). Saare ${KG.realLabs.length} labs asli 3-node kind cluster par test kiye gaye hain
-      (aakhri baar 2026-11-24: Kubernetes v1.37, Helm 4).${KG.realLabs.some(l => l.untested) ? ' <b>🧪 Naya</b> likhe labs jo abhi test nahi hue, unke card par yeh saaf likha hai.' : ''}</p>
+      (❌ par <b>hint</b>, jawab nahi). ${KG.realLabs.filter(l => !l.untested).length} labs asli 3-node kind cluster par test kiye gaye hain
+      (labs 01–19: 2026-11-24, labs 20–23: 2026-12-03 — Kubernetes v1.37, Helm 4).${KG.realLabs.some(l => l.untested) ? ' <b>🧪 Naya</b> likhe labs jo abhi test nahi hue, unke card par yeh saaf likha hai.' : ''}</p>
       <div class="dd-how"><span>✅ ${done.length}/${KG.realLabs.length} labs ho gaye</span><span>⏱️ har lab 10–25 min</span><span>🧠 ek baar mein ek lab</span></div>`));
 
     wrap.appendChild(cmdBlock('⚡ Ek baar ka setup (Docker + kind + kubectl chahiye)', 'cd kube-gurukul/real-labs\n./setup.sh            # 3-node kind cluster + metrics-server\nkubectl get nodes'));

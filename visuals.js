@@ -1660,3 +1660,57 @@ VISUALS['admission'] = {
     </div>
     <div class="dg-cap"><b>Mutating pehle, validating baad mein</b> — isliye ek policy pehle <code>seccompProfile</code> daal sakti hai aur uske baad PodSecurity usi field ko check karke pass kar deti hai. Aur isliye <code>kubectl get -o yaml</code> hamesha tumhare bheje manifest se bada dikhta hai.</div>`,
 };
+
+// ChaiPay ki request har scene mein baayen se daayen jaati hai.
+VISUALS['inc-loopback'] = {
+  t: 'Checkout ka raasta', scene: {
+    nodes: [
+      {"id":"step0","col":0,"row":0,"icon":"📨","label":"Client Pod","sub":"checkout maangta hai"},
+      {"id":"step1","col":1,"row":0,"icon":"📦","label":"Service pay-api","sub":"80 → 8080"},
+      {"id":"step2","col":2,"row":0,"icon":"📍","label":"pay-api","sub":"server Pod"},
+    ],
+    steps: [
+      {"from":"step0","to":"step1","label":"request","say":"Client Pod checkout ke liye pay-api Service ko request bhejta hai.","tone":"good"},
+      {"from":"step1","to":"step2","label":"connection refuse","say":"Service pay-api ka endpoint milta hai. pay-api ke Pod IP par connection fail hota hai.","tone":"bad"},
+    ],
+  },
+};
+VISUALS['inc-mount-mask'] = {
+  t: 'Banner mila, page ruka', scene: {
+    nodes: [
+      {"id":"step0","col":0,"row":0,"icon":"📨","label":"Dukandaar","sub":"checkout kholta hai"},
+      {"id":"step1","col":1,"row":0,"icon":"📦","label":"pay-api nginx","sub":"page serve karta hai"},
+      {"id":"step2","col":2,"row":0,"icon":"📍","label":"HTML directory","sub":"index aur banner"},
+    ],
+    steps: [
+      {"from":"step0","to":"step1","label":"GET /","say":"Dukandaar ka browser pay-api se checkout maangta hai.","tone":"good"},
+      {"from":"step1","to":"step2","label":"index nahi mila","say":"Nginx ko HTML directory mein index nahi milta. Browser ko 403 milta hai.","tone":"bad"},
+    ],
+  },
+};
+VISUALS['inc-secret-lf'] = {
+  t: 'Receipt ka raasta', scene: {
+    nodes: [
+      {"id":"step0","col":0,"row":0,"icon":"📨","label":"Token file","sub":"mounted Secret"},
+      {"id":"step1","col":1,"row":0,"icon":"📦","label":"notify","sub":"receipt bhejta hai"},
+      {"id":"step2","col":2,"row":0,"icon":"📍","label":"ledger","sub":"credential check"},
+    ],
+    steps: [
+      {"from":"step0","to":"step1","label":"token padho","say":"notify token file padhkar receipt ki request banata hai.","tone":"good"},
+      {"from":"step1","to":"step2","label":"HTTP 401","say":"ledger request leta hai aur HTTP 401 bhejta hai.","tone":"bad"},
+    ],
+  },
+};
+VISUALS['inc-job-sidecar'] = {
+  t: 'Report ke baad ka gate', scene: {
+    nodes: [
+      {"id":"step0","col":0,"row":0,"icon":"📨","label":"settle","sub":"report likhta hai"},
+      {"id":"step1","col":1,"row":0,"icon":"📦","label":"rep-old","sub":"Job ka state"},
+      {"id":"step2","col":2,"row":0,"icon":"📍","label":"Finance","sub":"completion ka intezaar"},
+    ],
+    steps: [
+      {"from":"step0","to":"step1","label":"report saved","say":"settle report likhkar exit karta hai. rep-old ka completion count dekho.","tone":"good"},
+      {"from":"step1","to":"step2","label":"0/1 complete","say":"Finance ka agla step rep-old ki Complete condition ka intezaar karta hai.","tone":"bad"},
+    ],
+  },
+};

@@ -960,3 +960,26 @@ Batch 3 ke chhote engines (sab `data-labs.js` ke andar, mission-specific):
 - **helm (Kustomize):** `kzBuild` (resources → patches (strategic merge) → namespace → commonLabels/labels → replicas → images,
   asli `IsImageMatched` niyam) aur `kzDump` (kustomize jaisa YAML: apiVersion/kind/metadata upar, baaki keys A→Z).
 
+
+## 19. 🚨 Prod Incidents track (`incidents-kit.js` + `data-incidents*.js`, 2026-12-03 se)
+Har level = ek asli production incident (ChaiPay, namespace `payments`) + ek asli kind lab (`real-labs/20+`).
+- **Load order:** `oncall.js` … `incidents-kit.js` → `data-incidents.js` (batch 1) → `data-incidents-b2.js` … Har batch file
+  apni IIFE mein `KG.registerLevels('incidents', [...])` karti hai (append hota hai).
+- **Kit (`KG.incidentKit`)** — saare helpers wahin; batch file sirf destructure kare, copy na kare. API ka naksha file ke
+  upar likha hai. Sabse kaam ke: `mission(spec)` (✏️ editable manifest + `apply` + `patch` + exec fallback), `validateDoc`
+  (asli API errors: strict decoding, immutable selector, Service traffic policy, dnsPolicy, probes, quantities),
+  `http(opts)` (client Pod se curl + busybox wget + endpoints/describe svc; `serve()` `{code,body}` / `{code:0}` = refused /
+  `{timeout:true}` = timeout), `level(info)` (same skeleton har level ka), `question()`.
+- **Level skeleton:** 2 lesson cards (🚨 Kya hua = story, root cause NAHI · 🧰 Kaam ke auzaar = sirf tools) → quiz
+  "🤔 Pehle socho" → terminal mission → quiz "🧠 Naya case" → 3 interview MCQ → 3 cards → homework = lab command.
+- **Mission niyam:** command = regex FAMILY (ek exact string nahi). Har sahi asli fix jeete; har lubhaata galat fix asli
+  nateeja de (abhi bhi toota, ya asli error). Main fix ✏️ YAML editor se; `patch/edit/set` bhi chalein.
+  `hints` = 2 (1 = kahan dekho, 2 = kya galat), `solution` + `why[]` + `cause` (📖 panel).
+- **Outputs:** sirf kind v1.37 par capture kiye hue (`kube-codex-xp/jobs/incidents/out/kind-outputs-b*.md`). Yaad rakho:
+  `curl -s` error chhupata hai (sirf "command terminated with exit code N"); bina `-s` progress meter; curlimages/curl mein
+  busybox `wget` HAI; missing binary = lamba `OCI runtime exec failed … executable file not found in $PATH`;
+  `internalTrafficPolicy: Local` = timeout (refused nahi); v1.37 `describe` events `spec.containers{x}:` se shuru.
+- **Privacy:** node ka asli resolv.conf / search domains / DNS IP / host disk naam kabhi app ya lab mein nahi —
+  generic values (`nameserver 172.18.0.1`, `/dev/sdX`).
+- **Replays:** `tools/incidents/batchN/sols.json` (galat raaste) + `sols-alt.json` (doosre sahi raaste) —
+  `node tools/replay-missions.js run <file>` dono pass hone chahiye.

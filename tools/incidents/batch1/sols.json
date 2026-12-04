@@ -1,0 +1,135 @@
+{
+  "inc-loopback|t0": [
+    "curl -s pay-api",
+    "kubectl --namespace=payments exec client -- curl -sS http://pay-api",
+    "kubectl get deploy pay-api -o yaml",
+    "kubectl exec client -- wget -qO- pay-api",
+    "kubectl exec client -- nonexistent",
+    "kubectl exec deploy/pay-api -- ss -tln",
+    "kubectl get endpoints pay-api",
+    "kubectl get endpointslices",
+    "kubectl exec deploy/pay-api -- wget -qO- http://127.0.0.1:8080/",
+    "kubectl exec deploy/pay-api -- netstat -ltnp",
+    "kubectl patch svc pay-api --type=merge -p='{\"spec\":{\"ports\":[{\"port\":80,\"targetPort\":80}]}}'",
+    "kubectl exec client -- curl -sS http://pay-api",
+    "kubectl patch deploy pay-api --type=json -p='[{\"op\":\"replace\",\"path\":\"/spec/template/spec/containers/0/args/4\",\"value\":\"0.0.0.0\"}]'",
+    "kubectl exec client -- curl -sS http://pay-api",
+    "kubectl patch svc pay-api --type=merge -p='{\"spec\":{\"ports\":[{\"port\":80,\"targetPort\":8080}]}}'",
+    "kubectl patch deploy pay-api --type=json -p='[{\"op\":\"replace\",\"path\":\"/spec/template/spec/containers/0/args/4\",\"value\":\"127.0.0.1\"}]'",
+    "kubectl exec client -- curl -sS http://pay-api",
+    "kubectl patch deploy pay-api --type=json -p='[{\"op\":\"replace\",\"path\":\"/spec/template/spec/containers/0/args/4\",\"value\":\"0.0.0.0\"}]'",
+    "kubectl exec client -n payments -- curl -s pay-api:80/"
+  ],
+  "inc-mount-mask|t0": [
+    "kubectl describe svc pay-api",
+    "kubectl exec client -- curl http://pay-api/",
+    "kubectl exec client -- curl -s pay-api",
+    "kubectl exec client -- sh -c 'curl -s http://pay-api/ | head -n 2'",
+    "kubectl exec client -- curl -fsS http://pay-api/banner.txt",
+    "kubectl exec client -- curl -s -o /dev/null -w '%{http_code}\\n' http://pay-api/",
+    "kubectl exec client -- curl -fsS http://pay-api/promo/banner.txt",
+    "kubectl --namespace=payments exec deploy/pay-api -- ls -la /usr/share/nginx/html",
+    "kubectl exec image-check -- ls /usr/share/nginx/html/index.html",
+    "kubectl set image deploy/pay-api pay-api=nginx:1.27.5-alpine",
+    "kubectl rollout restart deploy/pay-api",
+    "kubectl exec client -- curl -s -o /dev/null -w '%{http_code}\\n' http://pay-api/",
+    "kubectl logs deploy/pay-api --tail=2",
+    "kubectl patch deploy pay-api --type=json -p='[{\"op\":\"replace\",\"path\":\"/spec/template/spec/containers/0/volumeMounts/0/mountPath\",\"value\":\"/usr/share/nginx/html/promo\"}]'",
+    "kubectl exec client -- curl -s -o /dev/null -w '%{http_code}\\n' http://pay-api/",
+    "kubectl patch deploy pay-api --type=json -p='[{\"op\":\"replace\",\"path\":\"/spec/template/spec/containers/0/volumeMounts/0/mountPath\",\"value\":\"/usr/share/nginx/html\"}]'",
+    "kubectl exec client -- curl -fsS http://pay-api/promo/banner.txt",
+    "kubectl patch deploy pay-api --type=json -p='[{\"op\":\"replace\",\"path\":\"/spec/template/spec/containers/0/volumeMounts/0/mountPath\",\"value\":\"/usr/share/nginx/html/promo\"}]'",
+    "kubectl exec client -- curl -fsS http://pay-api/promo/banner.txt",
+    "kubectl --namespace=payments exec client -- curl -s -o /dev/null -w '%{http_code}\\n' http://pay-api/"
+  ],
+  "inc-secret-lf|t0": [
+    "kubectl create secret generic auth --from-literal=token=test-key",
+    "kubectl delete secret auth",
+    "kubectl create secret generic auth --from-file=token=token.txt",
+    "kubectl logs deploy/notify --tail=1",
+    "kubectl exec deploy/notify -- wc -c /auth/token",
+    "kubectl get secret auth -o yaml",
+    "kubectl exec deploy/notify -- python /app/receipt.py --once",
+    "kubectl get secret auth -o jsonpath='{.data.token}'",
+    "kubectl exec deploy/notify -- od -c /auth/token",
+    "kubectl rollout restart deploy/notify",
+    "kubectl patch secret auth --type=merge -p='{\"stringData\":{\"token\":\"test-key\"}}'",
+    "kubectl patch secret auth --type=merge -p='{\"data\":{\"token\":\"dGVzdC1rZXkK\"}}'",
+    "kubectl exec deploy/notify -- python /app/receipt.py --once",
+    "kubectl delete secret auth",
+    "kubectl create secret generic auth --from-literal=token=test-key",
+    "kubectl get secret auth -o jsonpath='{.data.token}'",
+    "kubectl --namespace=payments exec deploy/notify -- python /app/receipt.py --once"
+  ],
+  "inc-job-sidecar|t0": [
+    "kubectl get jobs",
+    "kubectl logs job/rep-old -c settle",
+    "kubectl describe pod rep-old-kqr9h",
+    "kubectl get cronjob ledger-close -o yaml",
+    {
+      "edit": "ledger-close.yaml",
+      "change": [
+        [
+          "concurrencyPolicy:",
+          "concurencyPolicy:"
+        ]
+      ]
+    },
+    "kubectl apply -f ledger-close.yaml",
+    {
+      "edit": "ledger-close.yaml",
+      "change": [
+        [
+          "concurencyPolicy:",
+          "concurrencyPolicy:"
+        ]
+      ]
+    },
+    {
+      "edit": "ledger-close.yaml",
+      "change": [
+        [
+          "          - name: shipper",
+          "          - name: shipper\n            restartPolicy: Always"
+        ]
+      ]
+    },
+    "kubectl apply -f ledger-close.yaml",
+    "kubectl get cj/ledger-close -oyaml",
+    "kubectl create job rep-regular --from=cronjob/ledger-close",
+    "kubectl get pods",
+    "kubectl get job rep-regular",
+    "kubectl wait --for=condition=complete job/rep-regular --timeout=5s",
+    {
+      "edit": "ledger-close.yaml",
+      "change": [
+        [
+          "          - name: shipper\n            restartPolicy: Always",
+          "          initContainers:\n          - name: shipper"
+        ]
+      ]
+    },
+    "kubectl apply -f ledger-close.yaml",
+    "kubectl create job rep-init --from=cronjob/ledger-close",
+    "kubectl get pods",
+    "kubectl get jobs",
+    "kubectl get pod -l job-name=rep-init",
+    "kubectl logs job/rep-init -c settle",
+    "kubectl wait --for=condition=complete job/rep-init --timeout=5s",
+    {
+      "edit": "ledger-close.yaml",
+      "change": [
+        [
+          "          initContainers:\n          - name: shipper",
+          "          initContainers:\n          - name: shipper\n            restartPolicy: Always"
+        ]
+      ]
+    },
+    "kubectl apply -f ledger-close.yaml",
+    "kubectl get job rep-init",
+    "kubectl wait --for=condition=complete job/rep-init --timeout=5s",
+    "kubectl create job rep-new --from=cronjob/ledger-close",
+    "kubectl get pods",
+    "kubectl wait --for=condition=complete job/rep-new --timeout=120s"
+  ]
+}

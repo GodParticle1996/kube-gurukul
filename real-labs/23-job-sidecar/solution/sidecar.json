@@ -1,0 +1,17 @@
+[
+  {
+    "op": "add",
+    "path": "/spec/jobTemplate/spec/template/spec/initContainers",
+    "value": []
+  },
+  {
+    "op": "move",
+    "from": "/spec/jobTemplate/spec/template/spec/containers/1",
+    "path": "/spec/jobTemplate/spec/template/spec/initContainers/0"
+  },
+  {
+    "op": "add",
+    "path": "/spec/jobTemplate/spec/template/spec/initContainers/0/restartPolicy",
+    "value": "Always"
+  }
+]

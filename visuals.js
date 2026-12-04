@@ -1714,3 +1714,55 @@ VISUALS['inc-job-sidecar'] = {
     ],
   },
 };
+VISUALS['inc-shm-full'] = {
+  t: 'report ki jagah', scene: {
+    nodes: [
+      {"id":"step0","col":0,"row":0,"icon":"💾","label":"ledger","sub":"Finance ki report"},
+      {"id":"step1","col":1,"row":0,"icon":"📦","label":"report.py","sub":"12 MiB ki write"},
+      {"id":"step2","col":2,"row":0,"icon":"📍","label":"/dev/shm","sub":"Temporary file"},
+    ],
+    steps: [
+      {"from":"step0","to":"step1","label":"report shuru","say":"Ledger ko report banane ka kaam mila. /data ka PVC alag mount hai.","tone":"good"},
+      {"from":"step1","to":"step2","label":"Errno 28","say":"Script /dev/shm mein file likhte waqt rukti hai.","tone":"bad"},
+    ],
+  },
+};
+VISUALS['inc-hostnet-dns'] = {
+  t: 'Notify ka DNS raasta', scene: {
+    nodes: [
+      {"id":"step0","col":0,"row":0,"icon":"🔎","label":"notify","sub":"Node agent"},
+      {"id":"step1","col":1,"row":0,"icon":"📦","label":"Resolver","sub":"Naam ki lookup"},
+      {"id":"step2","col":2,"row":0,"icon":"📍","label":"ledger Service","sub":"Cluster IP"},
+    ],
+    steps: [
+      {"from":"step0","to":"step1","label":"Poora naam","say":"Notify resolver ko ledger ka poora naam bhejta hai.","tone":"good"},
+      {"from":"step1","to":"step2","label":"NXDOMAIN","say":"Agent ko IP nahi milta. Normal client mein wahi naam check karo.","tone":"bad"},
+    ],
+  },
+};
+VISUALS['inc-svc-local'] = {
+  t: 'Do workers, ek ledger', scene: {
+    nodes: [
+      {"id":"step0","col":0,"row":0,"icon":"🔀","label":"pay-api-b","sub":"Worker"},
+      {"id":"step1","col":1,"row":0,"icon":"📦","label":"ledger Service","sub":"ClusterIP"},
+      {"id":"step2","col":2,"row":0,"icon":"📍","label":"ledger Pod","sub":"Worker2"},
+    ],
+    steps: [
+      {"from":"step0","to":"step1","label":"Request","say":"Caller B Service ke port 80 par connection shuru karta hai.","tone":"good"},
+      {"from":"step1","to":"step2","label":"Timeout","say":"Caller A ledger tak pahunchta hai. Caller B ki request timeout hoti hai.","tone":"bad"},
+    ],
+  },
+};
+VISUALS['inc-probe-redirect'] = {
+  t: 'Canary ke do signals', scene: {
+    nodes: [
+      {"id":"step0","col":0,"row":0,"icon":"🚦","label":"Kubelet","sub":"Readiness probe"},
+      {"id":"step1","col":1,"row":0,"icon":"📦","label":"Canary","sub":"Nayi release"},
+      {"id":"step2","col":2,"row":0,"icon":"📍","label":"Checkout client","sub":"Service ka traffic"},
+    ],
+    steps: [
+      {"from":"step0","to":"step1","label":"Ready 1/1","say":"Kubelet canary ko Ready dikhata hai.","tone":"good"},
+      {"from":"step1","to":"step2","label":"HTTP 503","say":"Client ko canary se warming up milta hai. Probe aur checkout ke jawab milao.","tone":"bad"},
+    ],
+  },
+};

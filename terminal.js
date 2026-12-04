@@ -46,7 +46,9 @@ KG.renderers.terminal = function renderTerminal(stage, arena, onDone) {
     stage,
   };
   // non-serializable bits (functions) survive via reference to the stage
-  sim.files = stage.files || {};
+  sim.files = { ...stage.files };
+  // mission ka namespace (stage.namespace, warna default) — 'No resources found in X namespace.' aur delete ke text mein
+  const NSNAME = stage.namespace || 'default';
   sim.responses = stage.responses || [];
   sim.edited = {};   // vi se save hui files: { 'fix.yaml': 'naya text' } — stage.files kabhi nahi badalte
   const fileText = name => (sim.edited[name] != null ? sim.edited[name] : (sim.files[name] && sim.files[name].content) || '');
@@ -205,6 +207,13 @@ KG.renderers.terminal = function renderTerminal(stage, arena, onDone) {
     gutter.textContent = Array.from({ length: n }, (_, k) => k + 1).join('\n');
     ta.rows = n + 1;
   }
+  // kubectl edit opens the live object, independently of the learner's release file.
+  sim.editLive = (name, content, onSave) => {
+    const fname = name + '.live.yaml';
+    sim.files[fname] = { editable: true, content, onSave, apply: onSave };
+    delete sim.edited[fname];
+    openEditor(fname);
+  };
   function openEditor(fname) {
     edFile = fname;
     edHead.innerHTML = `✏️ <b>${escapeHtml(fname)}</b> — line badlo, phir <b>💾 Save</b>. YAML mein <b>space</b> se indent (tab nahi).`;
@@ -523,7 +532,7 @@ KG.renderers.terminal = function renderTerminal(stage, arena, onDone) {
       return null;
     }
     if (/^(yaml|json)$/.test(outFmt)) return picked.map(x => x.yaml || `# ${x.name}\n# (is object ka YAML is mission mein nahi diya — kubectl describe ${word} ${x.name} chalao)`).join('\n---\n');
-    if (!picked.length) return 'No resources found in default namespace.';
+    if (!picked.length) return `No resources found in ${NSNAME} namespace.`;
     return table([ck.cols].concat(picked.map(x => [x.name].concat(x.row || []))));
   }
   function find(kind, name) {
@@ -557,11 +566,11 @@ KG.renderers.terminal = function renderTerminal(stage, arena, onDone) {
   function podTable(wide, items, labelCols) {
     labelCols = labelCols || [];
     const head = ['NAME', 'READY', 'STATUS', 'RESTARTS', 'AGE'];
-    if (wide) head.push('IP', 'NODE');
+    if (wide) head.push('IP', 'NODE', 'NOMINATED NODE', 'READINESS GATES');
     const rows = [head.concat(labelCols.map(labelHeader))];
     (items || list('pods')).forEach(p => {
       const r = [p.name, p.ready, p.status, p.restarts, p.age];
-      if (wide) r.push(p.ip || '<none>', p.node || '<none>');
+      if (wide) r.push(p.ip || '<none>', p.node || '<none>', '<none>', '<none>');
       rows.push(r.concat(labelCols.map(k => (p.labels || {})[k] || '')));
     });
     return table(rows);
@@ -860,6 +869,17 @@ KG.renderers.terminal = function renderTerminal(stage, arena, onDone) {
       if ((t === '-L' || t === '--label-columns') && toks[i + 1]) labelCols.push(...toks[i + 1].split(','));
       else if (/^(-L|--label-columns)=/.test(t)) labelCols.push(...t.split('=').slice(1).join('=').split(','));
     });
+    // -l app=web / --selector=a=b,c!=d / -l key / -l '!key' → label selector (pods ke table par).
+    // Jis pod mein labels hi nahi likhe, woh list mein rehta hai (purane levels ke pods bina labels ke hain).
+    const selTok = toks.find((t, i) => /^(-l|--selector)=./.test(t) || ((toks[i - 1] === '-l' || toks[i - 1] === '--selector') && !t.startsWith('-')));
+    const selector = selTok ? selTok.replace(/^(-l|--selector)=/, '') : '';
+    const selects = p => !selector || !p.labels || selector.split(',').every(term => {
+      const m = term.trim().match(/^(!?)([\w./-]+)\s*(?:(!=|==|=)\s*(.*))?$/);
+      if (!m) return false;
+      const [, not, k, op, v] = m;
+      if (!op) return not ? !(k in p.labels) : k in p.labels;
+      return op === '!=' ? p.labels[k] !== v : p.labels[k] === v;
+    });
     const prev = toks.includes('--previous') || toks.includes('-p') || toks.includes('--previous=true');
     toks = toks.filter((t, i) => !(t === '-o' || (toks[i - 1] === '-o') || /^(-o|--output)=?./.test(t) || t === '--previous' || t === '-p' || t === '-n' || toks[i - 1] === '-n' || t === '--namespace' || toks[i - 1] === '--namespace'));
 
@@ -920,9 +940,9 @@ KG.renderers.terminal = function renderTerminal(stage, arena, onDone) {
         } else if (kind === 'all') {
           text = ['── pods ──', podTable(wide), '', '── deployments ──', genericTable('deployments') || 'No resources found.', '', '── services ──', genericTable('services') || 'No resources found.'].join('\n');
         } else if (kind === 'pods') {
-          const pl = pick(list('pods'));
+          const pl = pick(list('pods')).filter(selects);
           // asli kubectl: koi pod na ho toh sirf header nahi, yeh line aati hai
-          text = pl.length ? podTable(wide, pl, labelCols) : 'No resources found in default namespace.';
+          text = pl.length ? podTable(wide, pl, labelCols) : `No resources found in ${NSNAME} namespace.`;
         } else if (kind === 'events') {
           const evs = list('events');
           text = evs.length ? evs.join('\n') : 'No events found.';
@@ -948,7 +968,7 @@ KG.renderers.terminal = function renderTerminal(stage, arena, onDone) {
           tip((ckd.items || []).length ? `Maujood ${res}: ${ckd.items.map(x => x.name).join(', ')}` : `Is cluster mein koi ${res} nahi hai.`);
           return;
         }
-        if (!its.length) { print('ok', 'No resources found in default namespace.'); return; }
+        if (!its.length) { print('ok', `No resources found in ${NSNAME} namespace.`); return; }
         print('ok', its.map(x => typeof x.describe === 'function' ? x.describe(sim, x) : (x.describe || `Name:  ${x.name}\n(describe output is mission mein limited hai)`)).join('\n\n\n'));
         return;
       }
@@ -961,7 +981,7 @@ KG.renderers.terminal = function renderTerminal(stage, arena, onDone) {
       };
       // asli kubectl: naam na do toh us kind ke SAARE objects describe hote hain
       if (!name) {
-        if (!list(kind).length) { print('ok', 'No resources found in default namespace.'); return; }
+        if (!list(kind).length) { print('ok', `No resources found in ${NSNAME} namespace.`); return; }
         print('ok', list(kind).map(descOne).join('\n\n\n'));
         return;
       }
@@ -1015,7 +1035,7 @@ KG.renderers.terminal = function renderTerminal(stage, arena, onDone) {
         if (!p) { print('err', `Error from server (NotFound): pods "${n}" not found`); notFoundTip('pods', n); continue; }
         const pods = list('pods');
         pods.splice(pods.indexOf(p), 1);
-        print('ok', `pod "${p.name}" deleted`);
+        print('ok', `pod "${p.name}" deleted from ${NSNAME} namespace`);   // kubectl v1.37 ka asli text (kind capture)
         if (p.respawn) {
           pods.push(KG.cloneCluster(p.respawn));   // functions (logs: fn) bhi bachen
           print('sys', `(ReplicaSet ne turant naya pod bana diya — self-healing!)`);

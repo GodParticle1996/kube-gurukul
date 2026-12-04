@@ -35,7 +35,7 @@ function runOne(m, cmds) {
   const won = () => arena.children.some(c => c.classList && c.classList.contains('stage-summary'));
   const log = []; let wonAt = -1;
   cmds.forEach((step, i) => {
-    const cmd = step && typeof step === 'object' ? 'vi ' + step.edit : step;
+    const cmd = step && typeof step === 'object' ? (step.command || 'vi ' + step.edit) : step;
     const before = outEl.children.length;
     input.value = cmd; input.fire('keydown', { key: 'Enter' });
     if (step && typeof step === 'object' && termEl._editor && termEl._editor.isOpen()) {

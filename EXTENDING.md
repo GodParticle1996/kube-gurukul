@@ -970,6 +970,12 @@ Har level = ek asli production incident (ChaiPay, namespace `payments`) + ek asl
   (asli API errors: strict decoding, immutable selector, Service traffic policy, dnsPolicy, probes, quantities),
   `http(opts)` (client Pod se curl + busybox wget + endpoints/describe svc; `serve()` `{code,body}` / `{code:0}` = refused /
   `{timeout:true}` = timeout), `level(info)` (same skeleton har level ka), `question()`.
+  Batch 2 ke saath aaye: `describePod(row, spec, {events})` — asli v1.37 `kubectl describe pod` (tabwriter padding,
+  Mounts path se sorted, QoS, probes ki `Readiness:` line; kind capture se diff karke milaya), `busyboxDf(rows, args, exists)`
+  (busybox `df` + uske asli errors), `objectRead` (`-o yaml|json|jsonpath`), `sliceReads` / `podReads`,
+  `resourceChanges` (`patch` + `kubectl edit` live editor), `http({onDescribe})`. Naya output chahiye toh pehle kind par
+  capture karo, phir kit mein helper banao — andaaze se error text kabhi mat likho.
+- **Engine:** `kubectl get pods -l k=v,k2!=v2` ab labels se filter karta hai (jis pod mein `labels` hi nahi, woh dikhta rehta hai).
 - **Level skeleton:** 2 lesson cards (🚨 Kya hua = story, root cause NAHI · 🧰 Kaam ke auzaar = sirf tools) → quiz
   "🤔 Pehle socho" → terminal mission → quiz "🧠 Naya case" → 3 interview MCQ → 3 cards → homework = lab command.
 - **Mission niyam:** command = regex FAMILY (ek exact string nahi). Har sahi asli fix jeete; har lubhaata galat fix asli

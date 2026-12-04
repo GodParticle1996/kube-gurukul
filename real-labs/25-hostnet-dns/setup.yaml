@@ -1,0 +1,115 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab25
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: lookup
+  namespace: lab25
+data:
+  lookup.py: |
+    import os
+    import socket
+
+    name = 'ledger.' + os.environ['POD_NAMESPACE'] + '.svc.cluster.local.'
+    try:
+        print('ledger lookup ok:', socket.gethostbyname(name), flush=True)
+    except socket.gaierror as exc:
+        print('ledger lookup failed:', exc, flush=True)
+        raise SystemExit(1)
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ledger
+  namespace: lab25
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: ledger
+      release: ledger
+  template:
+    metadata:
+      labels:
+        app: ledger
+        release: ledger
+    spec:
+      containers:
+      - name: ledger
+        image: nginx:1.27-alpine
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ledger
+  namespace: lab25
+spec:
+  selector:
+    app: ledger
+  ports:
+  - port: 80
+    targetPort: 80
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: client
+  namespace: lab25
+spec:
+  nodeSelector:
+    kubernetes.io/hostname: gurukul-worker
+  containers:
+  - name: client
+    image: curlimages/curl:8.11.1
+    command:
+    - sleep
+    - infinity
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notify
+  namespace: lab25
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: notify
+      release: notify
+  template:
+    metadata:
+      labels:
+        app: notify
+        release: notify
+    spec:
+      containers:
+      - name: notify
+        image: python:3.12-alpine
+        command:
+        - sh
+        - -c
+        - while true; do python /app/lookup.py; sleep 5; done
+        env:
+        - name: POD_NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
+        volumeMounts:
+        - name: app
+          mountPath: /app
+          readOnly: true
+      hostNetwork: true
+      dnsPolicy: ClusterFirst
+      nodeSelector:
+        kubernetes.io/hostname: gurukul-worker
+      volumes:
+      - name: app
+        configMap:
+          name: lookup

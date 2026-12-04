@@ -4831,7 +4831,7 @@ node-3   350m         8%     2800Mi          35%`,
                 pods: [
                   { name: 'search-api-9d8c7b6a5-aa1bb', ready: '0/1', status: 'Running', restarts: 0, age: '22m', node: 'node-1', ip: '10.244.1.88',
                     logs: '{"level":"info","msg":"search-api listening on :8080"}\n{"level":"warn","msg":"elasticsearch ping failed, /ready returns 503"}',
-                    describe: 'Name:      search-api-9d8c7b6a5-aa1bb\nNamespace: default\nStatus:    Running\nContainers:\n  api:\n    State:      Running\n    Ready:      False\n    Restart Count: 0\n    Readiness:  http-get http://:8080/ready delay=5s timeout=1s period=10s #success=1 #failure=3\n    Liveness:   http-get http://:8080/healthz delay=5s timeout=1s period=10s #success=1 #failure=3\nEvents:\n  Warning  Unhealthy  30s (x120 over 22m)  kubelet  Readiness probe failed: HTTP probe failed with statuscode: 503',
+                    describe: 'Name:      search-api-9d8c7b6a5-aa1bb\nNamespace: default\nStatus:    Running\nContainers:\n  api:\n    State:      Running\n    Ready:      False\n    Restart Count: 0\n    Readiness:  http-get http://:8080/ready delay=5s timeout=1s period=10s successThreshold=1 failureThreshold=3\n    Liveness:   http-get http://:8080/healthz delay=5s timeout=1s period=10s successThreshold=1 failureThreshold=3\nEvents:\n  Warning  Unhealthy  30s (x120 over 22m)  kubelet  Readiness probe failed: HTTP probe failed with statuscode: 503',
                     events: ['Warning  Unhealthy  30s (x120 over 22m)  kubelet  Readiness probe failed: HTTP probe failed with statuscode: 503'] },
                 ],
                 deployments: [{ name: 'search-api', ready: '0/1', upToDate: 1, available: 0, age: '12d' }],

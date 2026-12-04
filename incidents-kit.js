@@ -15,8 +15,10 @@
      validateDoc(doc, original) → asli API jaisa error ya ''        qty('32Mi') → bytes (ya NaN)
      mission(spec)            → terminal mission (✏️ editable file + apply + patch + fallback exec)
      patchRule(kindRe, name, install, patchFileText)
-     http(opts)               → curl + busybox wget + endpoints/describe svc rules (dekho neeche)
+     http(opts)               → curl + busybox wget + endpoints/describe svc rules (dekho neeche; onDescribe(s) = describe svc ka hook)
      tailOf(text, m), withHits(base, c)       → `kubectl logs --tail=N` + request log
+     dfOut(rows, human) / busyboxDf(rows, args, exists) → busybox df (errors bhi asli)
+     describePod(row, spec, {events}) / describeDeploy(doc, {status, conditions, events}) → asli v1.37 describe; tabwrite(lines) / describeTable(rows) = describe ka format
      question(q, choices, answer, explain[]), level(info) → level ka same skeleton
 */
 (function () {
@@ -229,7 +231,7 @@
         return notFound('pods', name);
       return missingTool(words(m[2])[0]);
     })];
-    return { type: 'terminal', title: '🖥️ Terminal mein jaanch', goal: spec.goal, cluster, responses, files,
+    return { type: 'terminal', title: '🖥️ Terminal mein jaanch', goal: spec.goal, namespace: 'payments', cluster, responses, files,
       tasks: spec.tasks, success: KG.allOf(spec.tasks), hints: spec.hints, solution: spec.solution, why: spec.why, cause: spec.cause, successText: spec.successText };
   }
 
@@ -351,6 +353,7 @@
     function fetch(s, t, client, method = 'GET', ua = 'curl/8.11.1') {
       if (t.backendPort == null || t.https) return { code: 0 };
       const r = o.serve(s.cluster, t.path, t.backendPort, client, t.via);
+      if (o.onRequest) o.onRequest(s,r,t,client);
       if (r.code) logHit(s, t, r, method, ua, client);
       if (r.code >= 400 && kind === 'python' && !r.raw) return { ...r, body: pyErrorPage(r.code) };
       return r;
@@ -373,6 +376,7 @@
     }
     const clientOf = (s, m) => o.clients.find(c => c.name === m[1]) || o.clients[0];
     function curl(s, m, client) {
+      if (o.clientPresent && !o.clientPresent(s.cluster,client)) return notFound('pods',client.name);
       const args = words(m[2] || '');
       const takesValue = new Set(['-o','--output','-w','--write-out','-H','--header','-X','--request','-d','--data','-m','--max-time','--connect-timeout','-A','--user-agent','-u','--user']);
       const opt = (long, letter) => {
@@ -406,11 +410,15 @@
       const write = (opt('--write-out', 'w') || '').replace(/%\{(?:http_code|response_code)\}/g, String(r.code || '000')).replace(/\\n/g, '\n');
       if (r.timeout) {
         const limit = Number(opt('--max-time', 'm') ?? opt('--connect-timeout'));
-        const msg = Number.isFinite(limit) && limit > 0 ? `curl: (28) Connection timed out after ${Math.round(limit * 1000) + 7} milliseconds`
+        const msg = Number.isFinite(limit) && limit > 0 ? `curl: (28) Connection timed out after ${Math.round(limit * 1000) + (limit === 3 && opt('--connect-timeout') ? 8 : 7)} milliseconds`
           : `curl: (28) Failed to connect to ${t.name} port ${t.port} after 134707 ms: Could not connect to server`;
         return fail(28, (Number.isFinite(limit) && limit > 0 ? '' : '(simulator: ~2 min 15 s intezaar ke baad)\n') + msg, write);
       }
       if (!r.code) return fail(7, `curl: (7) Failed to connect to ${t.name} port ${t.port} after 2 ms: Could not connect to server`, write);
+      if (r.code === 302 && (flags.includes('L') || args.includes('--location')) && r.headers?.startsWith('Location:')) {
+        const host = new URL(r.headers.slice(9).trim()).hostname;
+        return fail(6, `curl: (6) Could not resolve host: ${host}`,write);
+      }
       if (r.code >= 400 && (flags.includes('f') || args.includes('--fail')))
         return fail(22, `curl: (22) The requested URL returned error: ${r.code}`, write);
       const headers = head || flags.includes('i') || args.includes('--include');
@@ -421,6 +429,7 @@
       return (meter(bodyBytes(r)) + shown).trimEnd();
     }
     function wget(s, m, client) {
+      if (o.clientPresent && !o.clientPresent(s.cluster,client)) return notFound('pods',client.name);
       const args = words(m[2] || '');
       // -qO- jaise jude flags: O ke baad wala hissa file ka naam hai, flag nahi.
       const flags = args.filter(a => /^-[a-zA-Z]/.test(a)).map(a => a.replace(/O.*$/, '')).join('');
@@ -463,12 +472,14 @@
       rule(`get (?:ep|endpoints?)(?:[ /]${o.host})?(?: -o wide)?`, s => record(s, 'endpoint',
         'Warning: v1 Endpoints is deprecated in v1.33+; use discovery.k8s.io/v1 EndpointSlice\n' +
         KG.oncall.tbl([['NAME','ENDPOINTS','AGE'], [o.host, ready(s).map(b => b.ip + ':' + epPort(s)).join(',') || '<none>', '44s']]))),
-      rule(`describe ${svc}(?:[ /]${o.host})?`, s => record(s, 'endpoint',
+      rule(`describe ${svc}(?:[ /]${o.host})?`, s => { const out = record(s, 'endpoint',
         `Name:                     ${o.host}\nNamespace:                payments\nLabels:                   <none>\nAnnotations:              <none>\n` +
         `Selector:                 app=${o.selectorApp || o.host}\nType:                     ClusterIP\nIP Family Policy:         SingleStack\nIP Families:              IPv4\n` +
         `IP:                       ${o.svcIP}\nIPs:                      ${o.svcIP}\nPort:                     <unset>  ${svcPort}/TCP\nTargetPort:               ${epPort(s)}/TCP\n` +
         `Endpoints:                ${ready(s).map(b => b.ip + ':' + epPort(s)).join(',') || ''}\nSession Affinity:         None\n` +
-        (extraLines(s) || `Internal Traffic Policy:  Cluster\n`) + `Events:                   <none>`)),
+        (extraLines(s) || `Internal Traffic Policy:  Cluster\n`) + `Events:                   <none>`);
+        if (o.onDescribe) o.onDescribe(s, out);
+        return out; }),
       remote(clientRe, 'wget(?: (.*))?', (s, m) => wget(s, m, clientOf(s, m))),
       remote(clientRe, 'curl(?: (.*))?', (s, m) => curl(s, m, clientOf(s, m))),
     ];
@@ -477,6 +488,255 @@
       rules.push({ re: /^wget(?: (.*))?$/, out: (s, m) => m.length ? wget(s, [m[0], null, m[1]], o.clients[0]) : '' });
     }
     return rules;
+  }
+
+  // Read live objects through the same formatter for YAML, JSON and kubectl field lookups.
+  function objectRead(kind, name, read, onRead) {
+    return rule('get '+kind+(name ? '[ /]'+name : '')+NS+' (?:-o[ =]?|--output[ =])(yaml|json|jsonpath=.+)', (s,m) => {
+      const doc = read(s.cluster);
+      if (doc == null) return notFound(kind.includes('pod')?'pods':kind,name);
+      const mode = m[1];
+      let out;
+      if (mode === 'yaml') out = format(doc);
+      else if (mode === 'json') out = JSON.stringify(doc,null,2);
+      else {
+        const template = mode.slice(9).replace(/^(['"])(.*)\1$/, '$2');
+        const path = (obj,key) => {
+          const tokens = key.match(/\[\?\([^\]]+\)\]|\[\d+\]|\[\*\]|\.(?:\\.|[\w/-])+/g) || [];
+          let values = [obj];
+          for (const token of tokens) {
+            if (token === '[*]') values = values.flat();
+            else if (token.startsWith('[?')) {
+              const test = token.match(/@\.(\w+)==["']([^"']+)["']/);
+              values = test ? values.flat().filter(v => v?.[test[1]] === test[2]) : [];
+            } else {
+              const k = token.startsWith('[') ? Number(token.slice(1,-1)) : token.slice(1).replace(/\\\./g,'.');
+              values = values.map(v => v?.[k]).filter(v => v != null);
+            }
+          }
+          return values;
+        };
+        const render = (obj,expr) => expr.replace(/\{([^{}]+)\}/g, (_,key) =>
+          key.startsWith('"') ? JSON.parse(key) : path(obj,key).map(v => typeof v === 'object' ? JSON.stringify(v) : String(v)).join(' '));
+        try {
+          out = template.includes('{range ') ? template.replace(/\{range ([^}]+)\}([\s\S]*?)\{end\}/g,
+            (_,key,body) => path(doc,key).map(v => render(v,body)).join('')) : render(doc,template);
+        } catch { return bad('error: error parsing jsonpath'); }
+      }
+      if (onRead && out) onRead(s,out,mode);
+      return out;
+    });
+  }
+
+  // An EndpointSlice keeps unready Pods and records their readiness and worker separately.
+  function sliceReads(host, addressPort, rows, isReady) {
+    const name = host+'-whwqw';
+    const slice = c => ({apiVersion:'discovery.k8s.io/v1',kind:'EndpointSlice',metadata:{name,namespace:'payments',labels:{'kubernetes.io/service-name':host}},
+      addressType:'IPv4',ports:[{port:addressPort(c),protocol:'TCP'}],endpoints:rows(c).map(p=>({addresses:[p.ip],nodeName:p.node,
+        conditions:{ready:isReady(c,p)},targetRef:{kind:'Pod',name:p.name,namespace:'payments'}}))});
+    const kind = 'endpointslices?(?:\\.discovery\\.k8s\\.io)?';
+    const note = (s,out) => { if (rows(s.cluster).some(p => out.includes(p.node))) record(s,'placement',out); };
+    return [objectRead(kind,name,slice,note),objectRead(kind+'(?: (?:-l|--selector)[ =]kubernetes.io/service-name='+host+')?',null,
+      c=>({apiVersion:'v1',kind:'List',items:[slice(c)]}),note)];
+  }
+  // Pod reads share the simulated rows used by get -o wide and the current workload template.
+  function podReads(rows, specFor) {
+    const kind='(?:pods?|po)';
+    const doc=(c,p)=>({apiVersion:'v1',kind:'Pod',metadata:{name:p.name,namespace:'payments',labels:p.labels},
+      spec:{...specFor(c,p),nodeName:p.node},status:{phase:p.status,podIP:p.ip,
+        conditions:[{type:'Ready',status:p.ready==='1/1'?'True':'False'}]}});
+    const list=(c,filter)=>({apiVersion:'v1',kind:'List',items:c.pods.filter(filter).map(p=>doc(c,p))});
+    const rules=[objectRead(kind,null,c=>list(c,()=>true))];
+    const labels=new Set();
+    for(const p of rows){
+      rules.push(objectRead(kind,p.name,c=>{
+        const current=c.pods.find(v=>v.name===p.name);
+        return current?doc(c,current):null;
+      }));
+      for(const [k,v] of Object.entries(p.labels))labels.add(k+'='+v);
+    }
+    for(const kv of labels){
+      const [k,v]=kv.split('=');
+      rules.push(objectRead(kind+' (?:-l|--selector)[ =]'+kv,null,c=>list(c,p=>p.labels[k]===v)));
+    }
+    return rules;
+  }
+
+  function resourceChanges(kind,name,install) {
+    return [patchRule(kind,name,install),rule('edit '+kind+'[ /]'+name,(s)=>{
+      s.editLive(name,format(s.cluster.manifest),(sim,text,docs,error)=>error || docs?.length !== 1 ?
+        bad('error: invalid YAML') : install(sim,docs[0],'edited'));
+      return '';
+    })];
+  }
+
+  // kubectl describe Go ke tabwriter se chhapta hai: lagataar "label\tvalue" lines ek block hain, aur har label
+  // block ki sabse lambi label + 2 tak pad hoti hai. Bina tab wali line block tod deti hai. (kind v1.37 capture se milaya)
+  function tabwrite(lines) {
+    const out = []; let block = [];
+    const flush = () => {
+      const w = Math.max(...block.map(l => l.split('\t')[0].length)) + 2;
+      block.forEach(l => { const [a, ...b] = l.split('\t'); out.push((a.padEnd(w) + b.join(' ')).trimEnd()); });
+      block = [];
+    };
+    for (const l of lines) { if (l.includes('\t')) block.push(l); else { if (block.length) flush(); out.push(l); } }
+    if (block.length) flush();
+    return out.join('\n');
+  }
+  // Table jaise describe ke Events: har column (aakhri chhod ke) apni sabse lambi cell + 2 tak.
+  // firstPad: Deployment ke Conditions mein pehle column ke baad 4 spaces aate hain (kind capture), baaki tables mein 2.
+  const describeTable = (rows, firstPad = 2) => rows.map(r => '  ' + r.map((c, i) => i < r.length - 1
+    ? String(c).padEnd(Math.max(...rows.map(x => String(x[i]).length)) + (i ? 2 : firstPad)) : c).join('')).join('\n');
+  const STARTED = 'Fri, 04 Dec 2026 09:14:22 +0000';
+  const nodeIPs = { 'gurukul-control-plane': '172.18.0.2', 'gurukul-worker': '172.18.0.3', 'gurukul-worker2': '172.18.0.4' };
+  function probeText(p) {
+    const how = p.httpGet ? `http-get ${(p.httpGet.scheme || 'HTTP').toLowerCase()}://:${p.httpGet.port}${p.httpGet.path || '/'}`
+      : p.tcpSocket ? `tcp-socket :${p.tcpSocket.port}` : p.exec ? `exec [${(p.exec.command || []).join(' ')}]` : p.grpc ? `grpc <pod>:${p.grpc.port}` : '';
+    // v1.37 format (describe sts capture): successThreshold=/failureThreshold= — purana #success/#failure nahi
+    return `${how} delay=${p.initialDelaySeconds ?? 0}s timeout=${p.timeoutSeconds ?? 1}s period=${p.periodSeconds ?? 10}s successThreshold=${p.successThreshold ?? 1} failureThreshold=${p.failureThreshold ?? 3}`;
+  }
+  /* describePod(row, spec, opts) → kind v1.37 jaisa `kubectl describe pod` (format 2026-12-04 capture se).
+     row = pod() wali row (name, labels, ip, node, ready, status, restarts); spec = Pod spec (containers, volumes …).
+     opts: { events: [[type, reason, age, from, message]], hostNetwork, owner: 'ReplicaSet/x' | null } */
+  function describePod(p, spec, o = {}) {
+    const owner = o.owner !== undefined ? o.owner : /-[a-z0-9]{8,10}-[a-z0-9]{5}$/.test(p.name) ? 'ReplicaSet/' + p.name.replace(/-[^-]+$/, '') : null;
+    const labels = { ...(p.labels || {}) };
+    if (owner) labels['pod-template-hash'] = owner.split('-').pop();
+    const ready = (p.ready || '1/1').split('/')[0] === (p.ready || '1/1').split('/')[1] && p.status === 'Running';
+    const ip = spec.hostNetwork ? nodeIPs[p.node] : p.ip;
+    const kapi = 'kube-api-access-' + podSuffix(p.name + '/kapi');
+    const L = [`Name:\t${p.name}`, 'Namespace:\tpayments', 'Priority:\t0', 'Service Account:\tdefault', `Node:\t${p.node}/${nodeIPs[p.node]}`,
+      `Start Time:\t${STARTED}`];
+    L.push(...labelLines('Labels:', labels));
+    L.push('Annotations:\t<none>', `Status:\t${p.status || 'Running'}`, `IP:\t${ip}`, 'IPs:', `  IP:\t${ip}`);
+    if (owner) L.push(`Controlled By:\t${owner}`);
+    L.push('Containers:');
+    for (const c of spec.containers || []) {
+      const image = c.image || '';
+      const repo = image.includes('/') ? 'docker.io/' + image.split(':')[0] : 'docker.io/library/' + image.split(':')[0];
+      L.push(`  ${c.name}:`, `    Container ID:\tcontainerd://${execId(p.name + c.name)}`, `    Image:\t${image}`,
+        `    Image ID:\t${repo}@sha256:${execId(image)}`,
+        `    Port:\t${(c.ports || []).map(x => x.containerPort + '/' + (x.protocol || 'TCP')).join(', ') || '<none>'}`,
+        `    Host Port:\t${(c.ports || []).map(x => (x.hostPort ?? (spec.hostNetwork ? x.containerPort : 0)) + '/' + (x.protocol || 'TCP')).join(', ') || '<none>'}`);
+      if (c.command) L.push('    Command:', ...c.command.map(a => '      ' + a));
+      if (c.args) L.push('    Args:', ...c.args.map(a => '      ' + a));
+      L.push('    State:\tRunning', `      Started:\tFri, 04 Dec 2026 09:14:23 +0000`, `    Ready:\t${ready ? 'True' : 'False'}`, `    Restart Count:\t${p.restarts ?? 0}`);
+      const lim = c.resources?.limits || {}, req = { ...lim, ...(c.resources?.requests || {}) };
+      if (Object.keys(lim).length) L.push('    Limits:', ...Object.keys(lim).sort().map(k => `      ${k}:\t${lim[k]}`));
+      if (Object.keys(req).length) L.push('    Requests:', ...Object.keys(req).sort().map(k => `      ${k}:\t${req[k]}`));
+      for (const [k, name] of [['livenessProbe', 'Liveness'], ['readinessProbe', 'Readiness'], ['startupProbe', 'Startup']])
+        if (c[k]) L.push(`    ${name}:\t${probeText(c[k])}`);
+      L.push(...envLines(c));
+      // kubectl Mounts ko path ke hisaab se sort karke dikhata hai
+      const mounts = [...(c.volumeMounts || []), { mountPath: '/var/run/secrets/kubernetes.io/serviceaccount', name: kapi, readOnly: true }]
+        .sort((x, y) => x.mountPath < y.mountPath ? -1 : 1);
+      L.push('    Mounts:', ...mounts.map(m => `      ${m.mountPath} from ${m.name} (${m.readOnly ? 'ro' : 'rw'}${m.subPath ? ',path="' + m.subPath + '"' : ''})`));
+    }
+    const cond = ready ? 'True' : 'False';
+    L.push('Conditions:', '  Type                        Status', '  PodReadyToStartContainers   True ', '  Initialized                 True ',
+      `  Ready                       ${cond} `, `  ContainersReady             ${cond} `, '  PodScheduled                True ', 'Volumes:');
+    for (const v of spec.volumes || []) {
+      L.push(`  ${v.name}:`, ...volumeLines(v));
+    }
+    L.push(`  ${kapi}:`, '    Type:\tProjected (a volume that contains injected data from multiple sources)', '    TokenExpirationSeconds:\t3607',
+      '    ConfigMapName:\tkube-root-ca.crt', '    Optional:\tfalse', '    DownwardAPI:\ttrue');
+    const all = (spec.containers || []).map(c => [c.resources?.limits || {}, { ...(c.resources?.limits || {}), ...(c.resources?.requests || {}) }]);
+    const qos = all.every(([l, r]) => !Object.keys(r).length) ? 'BestEffort'
+      : all.every(([l, r]) => l.cpu && l.memory && r.cpu === l.cpu && r.memory === l.memory) ? 'Guaranteed' : 'Burstable';
+    const sel = Object.entries(spec.nodeSelector || {}).map(([k, v]) => k + '=' + v).join(',');
+    L.push(`QoS Class:\t${qos}`, `Node-Selectors:\t${sel || '<none>'}`, 'Tolerations:\tnode.kubernetes.io/not-ready:NoExecute op=Exists for 300s',
+      '\tnode.kubernetes.io/unreachable:NoExecute op=Exists for 300s');
+    const ev = o.events || [];
+    if (!ev.length) return tabwrite([...L, 'Events:\t<none>']);
+    return tabwrite(L) + '\nEvents:\n' + describeTable([['Type', 'Reason', 'Age', 'From', 'Message'], ['----', '------', '----', '----', '-------'], ...ev]);
+  }
+
+  // Volume ki describe lines (Pod aur Deployment template dono mein same).
+  function volumeLines(v) {
+    if (v.emptyDir) return ["    Type:\tEmptyDir (a temporary directory that shares a pod's lifetime)", `    Medium:\t${v.emptyDir.medium || ''}`, `    SizeLimit:\t${v.emptyDir.sizeLimit || '<unset>'}`];
+    if (v.configMap) return ['    Type:\tConfigMap (a volume populated by a ConfigMap)', `    Name:\t${v.configMap.name}`, '    Optional:\tfalse'];
+    if (v.secret) return ['    Type:\tSecret (a volume populated by a Secret)', `    SecretName:\t${v.secret.secretName}`, '    Optional:\tfalse'];
+    if (v.persistentVolumeClaim) return ['    Type:\tPersistentVolumeClaim (a reference to a PersistentVolumeClaim in the same namespace)',
+      `    ClaimName:\t${v.persistentVolumeClaim.claimName}`, `    ReadOnly:\t${v.persistentVolumeClaim.readOnly ? 'true' : 'false'}`];
+    return [];
+  }
+  const envLines = (c, ns = 'payments') => c.env?.length ? ['    Environment:', ...c.env.map(e => `      ${e.name}:\t${e.valueFrom?.fieldRef
+    ? (ns != null && e.valueFrom.fieldRef.fieldPath === 'metadata.namespace' ? ns : '') + ' (v1:' + e.valueFrom.fieldRef.fieldPath + ')' : e.value ?? ''}`)] : ['    Environment:\t<none>'];
+  const labelLines = (title, labels) => { const k = Object.keys(labels || {}).sort(); return k.length ? k.map((x, i) => `${i ? '' : title}\t${x}=${labels[x]}`) : [`${title}\t<none>`]; };
+  /* describeDeploy(doc, opts) → asli v1.37 `kubectl describe deployment` (format 2026-12-04 kind capture se).
+     opts: { status: {updated,total,available,unavailable}, revision, newRS, oldRS, conditions: [[type,status,reason]], events } */
+  function describeDeploy(doc, o = {}) {
+    const sp = doc.spec, ps = sp.template.spec, n = sp.replicas ?? 1;
+    const st = { updated: n, total: n, available: n, unavailable: 0, ...(o.status || {}) };
+    const type = sp.strategy?.type || 'RollingUpdate', ru = sp.strategy?.rollingUpdate || {};
+    const L = [`Name:\t${doc.metadata.name}`, 'Namespace:\tpayments', `CreationTimestamp:\t${STARTED}`, ...labelLines('Labels:', doc.metadata.labels),
+      `Annotations:\tdeployment.kubernetes.io/revision: ${o.revision || 1}`,
+      `Selector:\t${Object.entries(sp.selector?.matchLabels || {}).map(([k, v]) => k + '=' + v).join(',')}`,
+      `Replicas:\t${n} desired | ${st.updated} updated | ${st.total} total | ${st.available} available | ${st.unavailable} unavailable`,
+      `StrategyType:\t${type}`, `MinReadySeconds:\t${sp.minReadySeconds || 0}`];
+    if (type === 'RollingUpdate') L.push(`RollingUpdateStrategy:\t${ru.maxUnavailable ?? '25%'} max unavailable, ${ru.maxSurge ?? '25%'} max surge`);
+    L.push('Pod Template:', ...labelLines('  Labels:', sp.template.metadata?.labels), '  Containers:');
+    for (const c of ps.containers || []) {
+      const ports = (c.ports || []).map(x => x.containerPort + '/' + (x.protocol || 'TCP')).join(', ');
+      const hostPorts = (c.ports || []).filter(x => x.hostPort).map(x => x.hostPort + '/' + (x.protocol || 'TCP')).join(', ');
+      L.push(`   ${c.name}:`, `    Image:\t${c.image}`, `    Port:\t${ports || '<none>'}`, `    Host Port:\t${hostPorts || (ports ? '0/TCP' : '<none>')}`);
+      if (c.command) L.push('    Command:', ...c.command.map(a => '      ' + a));
+      if (c.args) L.push('    Args:', ...c.args.map(a => '      ' + a));
+      const lim = c.resources?.limits || {}, req = c.resources?.requests || {};
+      if (Object.keys(lim).length) L.push('    Limits:', ...Object.keys(lim).sort().map(k => `      ${k}:\t${lim[k]}`));
+      if (Object.keys(req).length) L.push('    Requests:', ...Object.keys(req).sort().map(k => `      ${k}:\t${req[k]}`));
+      for (const [k, name] of [['livenessProbe', 'Liveness'], ['readinessProbe', 'Readiness'], ['startupProbe', 'Startup']])
+        if (c[k]) L.push(`    ${name}:\t${probeText(c[k])}`);
+      L.push(...envLines(c, null));
+      const mounts = [...(c.volumeMounts || [])].sort((x, y) => x.mountPath < y.mountPath ? -1 : 1);
+      L.push(...(mounts.length ? ['    Mounts:', ...mounts.map(m => `      ${m.mountPath} from ${m.name} (${m.readOnly ? 'ro' : 'rw'}${m.subPath ? ',path="' + m.subPath + '"' : ''})`)] : ['    Mounts:\t<none>']));
+    }
+    const vols = ps.volumes || [];
+    L.push(...(vols.length ? ['  Volumes:', ...vols.flatMap(v => [`   ${v.name}:`, ...volumeLines(v)])] : ['  Volumes:\t<none>']));
+    const sel = Object.entries(ps.nodeSelector || {}).map(([k, v]) => k + '=' + v).join(',');
+    L.push(`  Node-Selectors:\t${sel || '<none>'}`, `  Tolerations:\t${(ps.tolerations || []).map(t => (t.key || '') + (t.operator === 'Exists' ? ' op=Exists' : '=' + (t.value || ''))).join(', ') || '<none>'}`);
+    const cond = o.conditions || [['Available', 'True', 'MinimumReplicasAvailable'], ['Progressing', 'True', 'NewReplicaSetAvailable']];
+    const rs = o.newRS || doc.metadata.name + '-' + podSuffix(doc.metadata.name).padEnd(10, 'b').slice(0, 10);
+    const head = tabwrite(L) + '\nConditions:\n' + describeTable([['Type', 'Status', 'Reason'], ['----', '------', '------'], ...cond], 4) + '\n';
+    const tail = [`OldReplicaSets:\t${o.oldRS || '<none>'}`, `NewReplicaSet:\t${rs} (${st.updated}/${st.updated} replicas created)`];
+    const ev = o.events || [];
+    if (!ev.length) return head + tabwrite([...tail, 'Events:\t<none>']);
+    return head + tabwrite(tail) + '\nEvents:\n' + describeTable([['Type', 'Reason', 'Age', 'From', 'Message'], ['----', '------', '----', '----', '-------'], ...ev]);
+  }
+
+  /* dfOut(rows, human) → busybox df (python:3.12-alpine, curlimages/curl). Format kind v1.37 capture se:
+     "%-20s %9s %9s %9s %3s%% %s"; -h par 1024 ki units (8.0M, 1006.9G), warna 1K-blocks. Use% busybox jaisa round hota hai.
+     rows: [{ fs, size, used, avail, mount }] bytes mein. */
+  function dfOut(rows, human) {
+    const h = n => { if (!n) return '0'; const u = ['K', 'M', 'G', 'T']; let v = n / 1024, i = 0; while (v >= 1024 && i < 3) { v /= 1024; i++; } return v.toFixed(1) + u[i]; };
+    const kb = n => String(Math.round(n / 1024));
+    const size = human ? h : kb;
+    const head = 'Filesystem'.padEnd(20) + ' ' + (human ? 'Size' : '1K-blocks').padStart(9) + ' ' + 'Used'.padStart(9) + ' Available Use% Mounted on';
+    return [head, ...rows.map(r => {
+      const avail = r.avail ?? r.size - r.used, total = r.used + avail;
+      const pct = total ? Math.floor((r.used * 100 + total / 2) / total) : 0;
+      return r.fs.padEnd(20) + ' ' + size(r.size).padStart(9) + ' ' + size(r.used).padStart(9) + ' ' + size(avail).padStart(9) + ' ' + String(pct).padStart(3) + '% ' + r.mount;
+    })].join('\n');
+  }
+  /* busybox df poora command (args = words): flags -h/-k/-P/-T…, path arguments. exists(path) batata hai ki path container
+     mein hai ya nahi; mount points hamesha hain. Na mile toh asli busybox jaisa "can't find mount point" + exit 1. */
+  const DF_USAGE = 'BusyBox v1.37.0 (2026-01-10 15:38:28 UTC) multi-call binary.\n\nUsage: df [-PkmhTai] [-B SIZE] [-t TYPE] [FILESYSTEM]...\n\n' +
+    'Print filesystem usage statistics\n\n\t-P\tPOSIX output format\n\t-k\t1024-byte blocks (default)\n\t-m\t1M-byte blocks\n\t-h\tHuman readable (e.g. 1K 243M 2G)\n' +
+    '\t-T\tPrint filesystem type\n\t-t TYPE\tPrint only mounts of this type\n\t-a\tShow all filesystems\n\t-i\tInodes\n\t-B SIZE\tBlocksize';
+  function busyboxDf(rows, args, exists = () => false) {
+    const badFlag = args.find(a => /^-/.test(a) && !/^-[PkhTa]+$/.test(a));
+    if (badFlag) return bad(`df: unrecognized option: ${badFlag.replace(/^-+/, '').replace(/[PkhTa]/g, '').slice(0, 1) || badFlag}\n${DF_USAGE}\ncommand terminated with exit code 1`);
+    const human = args.some(a => /^-\w*h/.test(a)), paths = args.filter(a => !a.startsWith('-'));
+    if (!paths.length) return dfOut(rows, human);
+    const errors = [], picked = [];
+    for (const raw of paths) {
+      const p = raw.replace(/\/+$/, '') || '/';
+      const isMount = rows.some(r => r.mount === p);
+      if (!isMount && !exists(p)) { errors.push(`df: ${raw}: can't find mount point`); continue; }
+      picked.push(rows.filter(r => p === r.mount || p.startsWith(r.mount === '/' ? '/' : r.mount + '/')).sort((a, b) => b.mount.length - a.mount.length)[0]);
+    }
+    const table = dfOut(picked.filter(Boolean), human);
+    return errors.length ? bad(errors.join('\n') + '\n' + table + '\ncommand terminated with exit code 1') : table;
   }
 
   function question(q, choices, answer, explain) {
@@ -502,6 +762,6 @@
   KG.incidentKit = {
     bad, notFound, execId, missingTool, NS, words, edit, pod, deployment, service, target, podSuffix,
     record, seen, after, changed, rule, remote, getYAML, format, podSpec, main, binary, size, qty,
-    validateDoc, storedManifest, mission, patchRule, tailOf, withHits, http, pyErrorPage, question, level,
+    objectRead, sliceReads, podReads, resourceChanges, tabwrite, describeTable, describePod, describeDeploy, probeText, dfOut, busyboxDf, validateDoc, storedManifest, mission, patchRule, tailOf, withHits, http, pyErrorPage, question, level,
   };
 })();

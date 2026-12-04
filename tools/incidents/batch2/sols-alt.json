@@ -1,0 +1,58 @@
+{
+  "inc-shm-full|t0": [
+    "kubectl -n payments logs deploy/ledger --tail=1",
+    "kubectl exec deploy/ledger -- df -h /data /dev/shm",
+    "kubectl describe pod ledger-7dfb5866cd-bklhf",
+    "kubectl patch deploy ledger --type=json -p='[{\"op\":\"remove\",\"path\":\"/spec/template/spec/volumes/1/emptyDir/sizeLimit\"}]'",
+    "kubectl exec deploy/ledger -- df -h /dev/shm",
+    "kubectl patch deploy ledger --type=json -p='[{\"op\":\"remove\",\"path\":\"/spec/template/spec/containers/0/volumeMounts/1\"},{\"op\":\"remove\",\"path\":\"/spec/template/spec/volumes/1\"}]'",
+    "kubectl exec deploy/ledger -- df -h /dev/shm",
+    "kubectl exec deploy/ledger -- python /app/report.py"
+  ],
+  "inc-hostnet-dns|t0": [
+    "kubectl logs deploy/notify",
+    "kubectl exec -n payments client -- cat /etc/resolv.conf",
+    "kubectl exec deploy/notify -- cat /etc/resolv.conf",
+    "kubectl exec client -- nslookup ledger.payments.svc.cluster.local.",
+    "kubectl exec deploy/notify -- nslookup ledger.payments.svc.cluster.local.",
+    "kubectl patch deployment notify --type=merge -p='{\"spec\":{\"template\":{\"spec\":{\"dnsPolicy\":\"None\",\"dnsConfig\":{\"nameservers\":[\"10.96.0.10\"],\"searches\":[\"payments.svc.cluster.local\",\"svc.cluster.local\",\"cluster.local\"],\"options\":[{\"name\":\"ndots\",\"value\":\"5\"}]}}}}}'",
+    "kubectl get deploy notify -n payments -o jsonpath='{.spec.template.spec.dnsConfig.nameservers[0]}'",
+    "kubectl exec deploy/notify -- cat /etc/resolv.conf",
+    "kubectl exec deploy/notify -- python /app/lookup.py"
+  ],
+  "inc-svc-local|t0": [
+    "kubectl get pods -o wide",
+    "kubectl exec pay-api-a -- curl -sS --max-time 5 http://ledger/",
+    "kubectl exec pay-api-b -- curl -sS --max-time 5 http://ledger/",
+    "kubectl describe service ledger",
+    "kubectl get endpointslice -l kubernetes.io/service-name=ledger -o jsonpath='{.items[0].endpoints[0].nodeName}'",
+    {
+      "edit": "ledger.live.yaml",
+      "command": "kubectl edit svc ledger",
+      "change": [
+        [
+          "  internalTrafficPolicy: Local\n",
+          ""
+        ]
+      ]
+    },
+    "kubectl exec pay-api-a -- curl -sS --max-time 5 http://ledger/",
+    "kubectl exec pay-api-b -- curl -sS --max-time 5 http://ledger/"
+  ],
+  "inc-probe-redirect|t0": [
+    "kubectl get pods -l app=pay-api -o wide",
+    "kubectl exec client -- curl -s -o /dev/null -w '%{http_code}\\n' http://pay-api/checkout",
+    "kubectl exec client -- curl -s -o /dev/null -w '%{http_code}\\n' http://pay-api/checkout",
+    "kubectl get events",
+    "kubectl exec client -- curl -si http://10.244.1.27:8080/healthz",
+    "kubectl exec client -- curl -si http://10.244.1.27:8080/internal/ready",
+    "kubectl patch deploy/pay-api-canary --type=strategic -p='{\"spec\":{\"template\":{\"spec\":{\"containers\":[{\"name\":\"pay-api\",\"readinessProbe\":{\"httpGet\":null,\"exec\":{\"command\":[\"sh\",\"-c\",\"test -f /tmp/warm\"]}}}]}}}}'",
+    "kubectl exec deploy/pay-api-canary -- touch /tmp/warm",
+    "kubectl get pods -l app=pay-api",
+    "kubectl exec deploy/pay-api-canary -- rm -f /tmp/warm",
+    "kubectl get events",
+    "kubectl exec client -- curl -s -o /dev/null -w '%{http_code}\\n' http://pay-api/checkout",
+    "kubectl exec client -- curl -s -o /dev/null -w '%{http_code}\\n' http://pay-api/checkout",
+    "kubectl exec client -- curl -s -o /dev/null -w '%{http_code}\\n' http://pay-api/checkout"
+  ]
+}

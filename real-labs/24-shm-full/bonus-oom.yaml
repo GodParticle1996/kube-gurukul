@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: memory-budget
+  namespace: lab24
+spec:
+  restartPolicy: Never
+  containers:
+  - name: writer
+    image: python:3.12-alpine
+    command: [python, -c, "with open('/scratch/sample', 'wb') as f:\n for _ in range(200): f.write(b'x' * 1048576)"]
+    resources:
+      limits:
+        memory: 128Mi
+    volumeMounts:
+    - {name: scratch, mountPath: /scratch}
+  volumes:
+  - name: scratch
+    emptyDir: {medium: Memory, sizeLimit: 256Mi}

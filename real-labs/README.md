@@ -3,8 +3,8 @@
 **Simulator mein seekha, ab asli cluster par karo.** Har lab ek *toota hua* production scenario hai:
 tum diagnose karte ho, fix karte ho, aur `./verify.sh` batata hai ki sach mein theek hua — ❌ par **hint** milta hai, jawab nahi.
 
-> ✅ **Saare 23 labs** ek asli 3-node **kind** cluster par chala ke test kiye gaye hain — broken state, beech ke fixes,
-> solution, aur `verify.sh` (fix se pehle ❌, baad mein ✅). Labs 20–23 (🚨 Prod Incidents) ka test: **2026-12-03**. Labs 01–19 ka aakhri poora test: **2026-11-24** — kind v0.33.0,
+> ✅ **Saare 27 labs** ek asli 3-node **kind** cluster par chala ke test kiye gaye hain — broken state, beech ke fixes,
+> solution, aur `verify.sh` (fix se pehle ❌, baad mein ✅). Labs 20–23 (🚨 Prod Incidents) ka test: **2026-12-03**, labs 24–27: **2026-12-04** (har doosra sahi fix aur lubhaane wale galat fix bhi). Labs 01–19 ka aakhri poora test: **2026-11-24** — kind v0.33.0,
 > Kubernetes v1.37.0, kubectl v1.37.2, Helm v4.3.2, Docker 29.1.3. (Lab 01–15 pehle Kubernetes v1.32 par bhi chale the.)
 
 ## ⚡ Setup (ek baar, ~3 min)
@@ -64,6 +64,10 @@ kubectl label node minikube-m03 gurukul/zone=zone-b disktype=ssd
 | 17 | [CPU throttling](17-cpu-throttling/) | `cpu.max`, `cpu.stat`, usage = limit ka matlab | CPU limit lagana, badhana, ya hatana? |
 | 18 | [Admission policy](18-admission-policy/) | ValidatingAdmissionPolicy + Binding, Warn → Deny | Naya niyam seedha Deny, ya pehle Warn? |
 | 19 | [Quarantine](19-quarantine/) | Label se alag karna, deny-all NetworkPolicy, saboot pehle | Hack hua pod: delete ya quarantine? |
+| 24 | [Disk khaali, shared memory bhari](24-shm-full/) | Memory volume aur PVC | Report ka mount kaunsa hai? |
+| 25 | [Node agent ko DNS kyun bhoola?](25-hostnet-dns/) | Host network aur DNS | Kaunsa resolver agent ka naam dhoondta hai? |
+| 26 | [Doosre worker se payment band](26-svc-local/) | Service aur local endpoints | Caller ke worker par endpoint hai? |
+| 27 | [Login redirect ne probe ko behkaya](27-probe-redirect/) | Redirect aur readiness | Ready canary 503 kyun de rahi hai? |
 
 **Suggested order:** 01 → 02 → 03 → 04 → 05 (troubleshooting ki neev) · phir jo production mein chahiye.
 Lab 16–19 app ke **🛠️ Day-2 Ops** aur **🛡️ Security** tracks ke saath chalte hain — pehle woh level khelo, phir lab.

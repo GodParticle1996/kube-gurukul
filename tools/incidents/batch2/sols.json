@@ -1,0 +1,91 @@
+{
+  "inc-shm-full|t0": [
+    "kubectl -n payments logs deploy/ledger --tail=1",
+    "kubectl exec deploy/ledger -- df -h /data /dev/shm",
+    "kubectl describe pod ledger-7dfb5866cd-bklhf",
+    "kubectl patch pvc ledger-data --type=merge -p='{\"spec\":{\"resources\":{\"requests\":{\"storage\":\"2Gi\"}}}}'",
+    "kubectl set resources deploy/ledger --limits=memory=256Mi",
+    "kubectl exec deploy/ledger -- python /app/report.py",
+    "kubectl rollout restart deploy/ledger",
+    "kubectl exec deploy/ledger -- python /app/report.py",
+    "kubectl get pvc ledger-data",
+    "kubectl get storageclass standard",
+    {
+      "edit": "ledger.yaml",
+      "change": [
+        [
+          "sizeLimit: 8Mi",
+          "sizeLimit: 16Mi"
+        ]
+      ]
+    },
+    "kubectl apply -f ledger.yaml",
+    "kubectl exec deploy/ledger -- python /app/report.py"
+  ],
+  "inc-hostnet-dns|t0": [
+    "kubectl logs deploy/notify",
+    "kubectl exec -n payments client -- cat /etc/resolv.conf",
+    "kubectl exec deploy/notify -- cat /etc/resolv.conf",
+    "kubectl exec client -- nslookup ledger.payments.svc.cluster.local.",
+    "kubectl exec deploy/notify -- nslookup ledger.payments.svc.cluster.local.",
+    "kubectl -n kube-system rollout restart deployment/coredns",
+    "kubectl rollout restart deploy/notify",
+    "kubectl patch deployment notify --type=merge -p='{\"spec\":{\"template\":{\"spec\":{\"dnsPolicy\":\"Default\"}}}}'",
+    "kubectl exec deploy/notify -- nslookup ledger.payments.svc.cluster.local.",
+    "kubectl patch deployment notify --type=merge -p='{\"spec\":{\"template\":{\"spec\":{\"hostAliases\":[{\"ip\":\"10.96.204.16\",\"hostnames\":[\"ledger\"]}]}}}}'",
+    "kubectl exec deploy/notify -- nslookup ledger.payments.svc.cluster.local.",
+    "kubectl patch deployment notify --type=merge -p='{\"spec\":{\"template\":{\"spec\":{\"hostAliases\":null,\"hostNetwork\":false,\"dnsPolicy\":\"ClusterFirst\"}}}}'",
+    "kubectl exec deploy/notify -- nslookup ledger.payments.svc.cluster.local.",
+    "kubectl patch deployment notify --type=merge -p='{\"spec\":{\"template\":{\"spec\":{\"hostNetwork\":true,\"dnsPolicy\":\"None\"}}}}'",
+    "kubectl patch deployment notify --type=merge -p='{\"spec\":{\"template\":{\"spec\":{\"hostNetwork\":true,\"dnsPolicy\":\"ClusterFirstWithHostNet\"}}}}'",
+    "kubectl exec deploy/notify -- nslookup ledger.payments.svc.cluster.local."
+  ],
+  "inc-svc-local|t0": [
+    "kubectl get pods -o wide",
+    "kubectl exec pay-api-a -- curl -sS --max-time 5 http://ledger/",
+    "kubectl exec pay-api-b -- curl -sS --max-time 5 http://ledger/",
+    "kubectl describe service ledger",
+    "kubectl get endpointslice -l kubernetes.io/service-name=ledger -o jsonpath='{.items[0].endpoints[0].nodeName}'",
+    "kubectl patch svc ledger --type=merge -p='{\"spec\":{\"externalTrafficPolicy\":\"Cluster\"}}'",
+    "kubectl scale deploy/ledger --replicas=2",
+    "kubectl exec pay-api-b -- curl -sS --max-time 5 http://ledger/",
+    "kubectl -n kube-system rollout restart ds/kube-proxy",
+    "kubectl delete pod pay-api-b",
+    "kubectl apply -f pay-api-b.yaml",
+    "kubectl exec pay-api-b -- curl -sS --max-time 5 http://ledger/",
+    "kubectl exec pay-api-b -- wget -qO- -T 5 http://ledger",
+    "kubectl exec pay-api-b -- curl -sS http://ledger/",
+    "kubectl patch svc ledger --type=merge -p='{\"spec\":{\"internalTrafficPolicy\":\"Cluster\"}}'",
+    "kubectl exec pay-api-a -- curl -sS --max-time 5 http://ledger/",
+    "kubectl exec pay-api-b -- curl -sS --max-time 5 http://ledger/",
+    "kubectl scale deploy/ledger --replicas=1",
+    "kubectl exec pay-api-a -- curl -sS --max-time 5 http://ledger/",
+    "kubectl exec pay-api-b -- curl -sS --max-time 5 http://ledger/"
+  ],
+  "inc-probe-redirect|t0": [
+    "kubectl get pods -l app=pay-api -o wide",
+    "kubectl exec client -- curl -s -o /dev/null -w '%{http_code}\\n' http://pay-api/checkout",
+    "kubectl exec client -- curl -s -o /dev/null -w '%{http_code}\\n' http://pay-api/checkout",
+    "kubectl get events",
+    "kubectl exec client -- curl -si http://10.244.1.27:8080/healthz",
+    "kubectl exec client -- curl -si http://10.244.1.27:8080/internal/ready",
+    "kubectl patch deploy/pay-api-canary --type=strategic -p='{\"spec\":{\"template\":{\"spec\":{\"containers\":[{\"name\":\"pay-api\",\"readinessProbe\":{\"initialDelaySeconds\":30,\"periodSeconds\":15,\"failureThreshold\":5}}]}}}}'",
+    "kubectl rollout restart deploy/pay-api-canary",
+    "kubectl exec client -- curl -s -o /dev/null -w '%{http_code}\\n' http://pay-api/checkout",
+    "kubectl exec client -- curl -s -o /dev/null -w '%{http_code}\\n' http://pay-api/checkout",
+    "kubectl exec client -- curl -sSL http://10.244.1.27:8080/healthz",
+    "kubectl scale deploy/pay-api-canary --replicas=0",
+    "kubectl exec client -- curl -s -o /dev/null -w '%{http_code}\\n' http://pay-api/checkout",
+    "kubectl exec client -- curl -s -o /dev/null -w '%{http_code}\\n' http://pay-api/checkout",
+    "kubectl exec client -- curl -s -o /dev/null -w '%{http_code}\\n' http://pay-api/checkout",
+    "kubectl scale deploy/pay-api-canary --replicas=1",
+    "kubectl patch deploy/pay-api-canary --type=strategic -p='{\"spec\":{\"template\":{\"spec\":{\"containers\":[{\"name\":\"pay-api\",\"readinessProbe\":{\"httpGet\":null,\"exec\":{\"command\":[\"false\"]}}}]}}}}'",
+    "kubectl exec client -- curl -s -o /dev/null -w '%{http_code}\\n' http://pay-api/checkout",
+    "kubectl exec client -- curl -s -o /dev/null -w '%{http_code}\\n' http://pay-api/checkout",
+    "kubectl exec client -- curl -s -o /dev/null -w '%{http_code}\\n' http://pay-api/checkout",
+    "kubectl patch deploy/pay-api-canary --type=strategic -p='{\"spec\":{\"template\":{\"spec\":{\"containers\":[{\"name\":\"pay-api\",\"readinessProbe\":{\"exec\":null,\"httpGet\":{\"path\":\"/checkout\",\"port\":8080}}}]}}}}'",
+    "kubectl exec client -- curl -s -o /dev/null -w '%{http_code}\\n' http://pay-api/checkout",
+    "kubectl exec client -- curl -s -o /dev/null -w '%{http_code}\\n' http://pay-api/checkout",
+    "kubectl exec client -- curl -s -o /dev/null -w '%{http_code}\\n' http://pay-api/checkout"
+  ]
+}

@@ -3383,7 +3383,7 @@ Containers:
     Requests:
       cpu:     100m
       memory:  ${p.req}
-    Readiness:  http-get https://:9443/readyz delay=0s timeout=1s period=10s #success=1 #failure=3
+    Readiness:  http-get https://:9443/readyz delay=0s timeout=1s period=10s successThreshold=1 failureThreshold=3
 Events:
   Type     Reason   Age                  From     Message
   ----     ------   ----                 ----     -------

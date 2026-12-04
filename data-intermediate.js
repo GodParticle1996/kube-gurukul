@@ -1551,7 +1551,7 @@ kubectl delete deploy php-apache load --ignore-not-found; kubectl delete svc php
             {
               name: 'search-1d2e3f-y2', ready: '0/1', status: 'Running', restarts: 0, age: '30m', node: 'node-2', ip: '10.244.2.61',
               logs: '[search] index loading... 78%... (boot mein ~3 min lagte hain)',
-              describe: 'Name:      search-1d2e3f-y2\nStatus:    Running\nReadiness: http-get :8080/ready delay=0s period=5s #failure=3\n  ← failureThreshold 3 × 5s = 15s window... par boot 3 MIN ka hai!\nEvents:\n  Warning Unhealthy 1m (x40) Readiness probe failed: connection refused',
+              describe: 'Name:      search-1d2e3f-y2\nStatus:    Running\nReadiness: http-get :8080/ready delay=0s timeout=1s period=5s successThreshold=1 failureThreshold=3\n  ← failureThreshold 3 × 5s = 15s window... par boot 3 MIN ka hai!\nEvents:\n  Warning Unhealthy 1m (x40) Readiness probe failed: connection refused',
             },
             { name: 'web-4g5h6i-z3', ready: '1/1', status: 'Running', restarts: 0, age: '3d', node: 'node-1', ip: '10.244.1.62', logs: 'serving', describe: 'Name: web-4g5h6i-z3\nStatus: Running\nRequests: <none>   ← 👀 HPA isi wajah se andha hai\nLimits:   <none>' },
           ],

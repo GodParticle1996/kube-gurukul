@@ -92,6 +92,14 @@ kubectl delete ns lab14 lab14-legacy --ignore-not-found` },
     concept: 'Secret ke bytes aur HTTP 401', decision: 'Token dikhaye bina aakhri byte kaise jaanchein?', levels: ['inc-secret-lf'], trees: [] },
   { id: '23-job-sidecar', num: '23', icon: '🧾', title: 'Report bani, Job abhi zinda', mins: 15,
     concept: 'Job completion aur native sidecar', decision: 'Report ke baad kaunsa container chalta raha?', levels: ['inc-job-sidecar'], trees: [] },
+  { id: '24-shm-full', num: '24', icon: '💾', title: 'Disk khaali, shared memory bhari', mins: 12,
+    concept: 'Memory volume aur PVC', decision: 'Report ka mount kaunsa hai?', levels: ['inc-shm-full'], trees: [] },
+  { id: '25-hostnet-dns', num: '25', icon: '🔎', title: 'Node agent ko DNS kyun bhoola?', mins: 12,
+    concept: 'Host network aur DNS', decision: 'Kaunsa resolver agent ka naam dhoondta hai?', levels: ['inc-hostnet-dns'], trees: [] },
+  { id: '26-svc-local', num: '26', icon: '🔀', title: 'Doosre worker se payment band', mins: 12,
+    concept: 'Service aur local endpoints', decision: 'Caller ke worker par endpoint hai?', levels: ['inc-svc-local'], trees: [] },
+  { id: '27-probe-redirect', num: '27', icon: '🚦', title: 'Login redirect ne probe ko behkaya', mins: 15,
+    concept: 'Redirect aur readiness', decision: 'Ready canary 503 kyun de rahi hai?', levels: ['inc-probe-redirect'], trees: [] },
 ];
 
 KG.realLabsForLevel = levelId => KG.realLabs.filter(l => (l.levels || []).includes(levelId));
@@ -141,7 +149,7 @@ KG.realLabsForLevel = levelId => KG.realLabs.filter(l => (l.levels || []).includ
       <p>Simulator mein seekha, ab <b>kind</b> cluster par karo. Har lab ek toota hua production scenario hai —
       tum diagnose + fix karte ho, aur <code>./verify.sh</code> batata hai sach mein theek hua ya nahi
       (❌ par <b>hint</b>, jawab nahi). ${KG.realLabs.filter(l => !l.untested).length} labs asli 3-node kind cluster par test kiye gaye hain
-      (labs 01–19: 2026-11-24, labs 20–23: 2026-12-03 — Kubernetes v1.37, Helm 4).${KG.realLabs.some(l => l.untested) ? ' <b>🧪 Naya</b> likhe labs jo abhi test nahi hue, unke card par yeh saaf likha hai.' : ''}</p>
+      (labs 01–19: 2026-11-24, labs 20–23: 2026-12-03, labs 24–27: 2026-12-04 — Kubernetes v1.37, Helm 4).${KG.realLabs.some(l => l.untested) ? ' <b>🧪 Naya</b> likhe labs jo abhi test nahi hue, unke card par yeh saaf likha hai.' : ''}</p>
       <div class="dd-how"><span>✅ ${done.length}/${KG.realLabs.length} labs ho gaye</span><span>⏱️ har lab 10–25 min</span><span>🧠 ek baar mein ek lab</span></div>`));
 
     wrap.appendChild(cmdBlock('⚡ Ek baar ka setup (Docker + kind + kubectl chahiye)', 'cd kube-gurukul/real-labs\n./setup.sh            # 3-node kind cluster + metrics-server\nkubectl get nodes'));

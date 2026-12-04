@@ -1,0 +1,87 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab24
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: report
+  namespace: lab24
+data:
+  report.py: |
+    from pathlib import Path
+
+    path = Path('/dev/shm/report.buf')
+    try:
+        with path.open('wb') as buf:
+            for _ in range(192):
+                buf.write(b'x' * 65536)
+        print(f'report ok: {path.stat().st_size} bytes', flush=True)
+    except OSError as exc:
+        print(f'report failed: [Errno {exc.errno}] {exc.strerror}', flush=True)
+        raise SystemExit(1)
+    finally:
+        path.unlink(missing_ok=True)
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ledger-data
+  namespace: lab24
+spec:
+  accessModes:
+  - ReadWriteOnce
+  storageClassName: standard
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ledger
+  namespace: lab24
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: ledger
+      release: ledger
+  template:
+    metadata:
+      labels:
+        app: ledger
+        release: ledger
+    spec:
+      containers:
+      - name: ledger
+        image: python:3.12-alpine
+        command:
+        - sh
+        - -c
+        - python /app/report.py; exec sleep infinity
+        resources:
+          limits:
+            memory: 96Mi
+        volumeMounts:
+        - name: app
+          mountPath: /app
+          readOnly: true
+        - name: shm
+          mountPath: /dev/shm
+        - name: data
+          mountPath: /data
+      volumes:
+      - name: app
+        configMap:
+          name: report
+      - name: shm
+        emptyDir:
+          medium: Memory
+          sizeLimit: 8Mi
+      - name: data
+        persistentVolumeClaim:
+          claimName: ledger-data

@@ -307,7 +307,7 @@ spec:
   }
   function podDesc(c, p) {
     const o = c.out, ctr = c.cur.dep.spec.template.spec.containers[0], r = ctr.resources || {}, n = NODES.find(x => x.name === p.nodeName);
-    const prb = (k, pr) => pr && pr.httpGet ? `    ${k}:${' '.repeat(Math.max(1, 11 - k.length))}http-get http://:${pr.httpGet.port}${pr.httpGet.path || '/'} delay=${pr.initialDelaySeconds || 0}s timeout=${pr.timeoutSeconds || 1}s period=${pr.periodSeconds || 10}s #success=1 #failure=${pr.failureThreshold || 3}\n` : '';
+    const prb = (k, pr) => pr && pr.httpGet ? `    ${k}:${' '.repeat(Math.max(1, 11 - k.length))}http-get http://:${pr.httpGet.port}${pr.httpGet.path || '/'} delay=${pr.initialDelaySeconds || 0}s timeout=${pr.timeoutSeconds || 1}s period=${pr.periodSeconds || 10}s successThreshold=1 failureThreshold=${pr.failureThreshold || 3}\n` : '';
     const state = o.phase === 'Pending' ? '' : o.phase === 'Ready' || o.phase === 'NotReady'
       ? `    State:          Running\n      Started:      Mon, 24 Nov 2026 ${p.fresh ? '11:41:02' : '02:13:44'} +0530\n    Ready:          ${o.phase === 'Ready' ? 'True' : 'False'}\n    Restart Count:  ${p.rc || 0}\n`
       : ['ImagePullBackOff', 'CreateContainerConfigError'].includes(o.phase)

@@ -1,0 +1,148 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab27
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: checkout
+  namespace: lab27
+data:
+  checkout.py: |
+    import os
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from pathlib import Path
+
+    class Checkout(BaseHTTPRequestHandler):
+        def do_GET(self):
+            cold = os.getenv('CANARY') == '1' and not Path('/tmp/warm').exists()
+            if self.path == '/healthz' and os.getenv('CANARY') == '1':
+                self.send_response(302)
+                self.send_header('Location', 'http://login.chaipay.example/sign-in?next=/healthz')
+                self.end_headers()
+                return
+            if self.path in ('/checkout', '/internal/ready', '/healthz'):
+                code, body = (503, b'warming up\n') if cold else (200, b'checkout ok\n')
+            else:
+                code, body = 404, b'not found\n'
+            self.send_response(code)
+            self.send_header('Content-Type', 'text/plain')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    HTTPServer(('', 8080), Checkout).serve_forever()
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pay-api
+  namespace: lab27
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: pay-api
+      release: pay-api
+  template:
+    metadata:
+      labels:
+        app: pay-api
+        release: pay-api
+    spec:
+      containers:
+      - name: pay-api
+        image: python:3.12-alpine
+        env:
+        - name: CANARY
+          value: '0'
+        command:
+        - python
+        - /app/checkout.py
+        volumeMounts:
+        - name: app
+          mountPath: /app
+          readOnly: true
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: 8080
+          periodSeconds: 5
+          failureThreshold: 1
+      volumes:
+      - name: app
+        configMap:
+          name: checkout
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pay-api
+  namespace: lab27
+spec:
+  selector:
+    app: pay-api
+  ports:
+  - port: 80
+    targetPort: 8080
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: client
+  namespace: lab27
+spec:
+  nodeSelector:
+    kubernetes.io/hostname: gurukul-worker
+  containers:
+  - name: client
+    image: curlimages/curl:8.11.1
+    command:
+    - sleep
+    - infinity
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pay-api-canary
+  namespace: lab27
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: pay-api
+      release: pay-api-canary
+  template:
+    metadata:
+      labels:
+        app: pay-api
+        release: pay-api-canary
+    spec:
+      containers:
+      - name: pay-api
+        image: python:3.12-alpine
+        env:
+        - name: CANARY
+          value: '1'
+        command:
+        - python
+        - /app/checkout.py
+        volumeMounts:
+        - name: app
+          mountPath: /app
+          readOnly: true
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: 8080
+          periodSeconds: 5
+          failureThreshold: 1
+      volumes:
+      - name: app
+        configMap:
+          name: checkout

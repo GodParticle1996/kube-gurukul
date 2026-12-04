@@ -576,7 +576,8 @@
     const out = []; let block = [];
     const flush = () => {
       const w = Math.max(...block.map(l => l.split('\t')[0].length)) + 2;
-      block.forEach(l => { const [a, ...b] = l.split('\t'); out.push((a.padEnd(w) + b.join(' ')).trimEnd()); });
+      // khaali value par bhi padding rehti hai (asli: "IP:               " — trailing spaces)
+      block.forEach(l => { const [a, ...b] = l.split('\t'); out.push(a.padEnd(w) + b.join(' ')); });
       block = [];
     };
     for (const l of lines) { if (l.includes('\t')) block.push(l); else { if (block.length) flush(); out.push(l); } }
@@ -597,30 +598,34 @@
   }
   /* describePod(row, spec, opts) → kind v1.37 jaisa `kubectl describe pod` (format 2026-12-04 capture se).
      row = pod() wali row (name, labels, ip, node, ready, status, restarts); spec = Pod spec (containers, volumes …).
-     opts: { events: [[type, reason, age, from, message]], hostNetwork, owner: 'ReplicaSet/x' | null } */
+     opts: { events: [[type, reason, age, from, message]], owner: 'ReplicaSet/x' | 'StatefulSet/x' | null,
+             waiting: 'ContainerCreating' (Pod Pending: khaali IP, khaali Container/Image ID, State Waiting) }
+     StatefulSet Pod: owner 'StatefulSet/ledger' + row.labels mein controller-revision-hash, pod-index, pod-name khud do. */
   function describePod(p, spec, o = {}) {
     const owner = o.owner !== undefined ? o.owner : /-[a-z0-9]{8,10}-[a-z0-9]{5}$/.test(p.name) ? 'ReplicaSet/' + p.name.replace(/-[^-]+$/, '') : null;
     const labels = { ...(p.labels || {}) };
-    if (owner) labels['pod-template-hash'] = owner.split('-').pop();
-    const ready = (p.ready || '1/1').split('/')[0] === (p.ready || '1/1').split('/')[1] && p.status === 'Running';
-    const ip = spec.hostNetwork ? nodeIPs[p.node] : p.ip;
+    if (owner && owner.startsWith('ReplicaSet/')) labels['pod-template-hash'] = owner.split('-').pop();
+    const waiting = o.waiting;
+    const ready = !waiting && (p.ready || '1/1').split('/')[0] === (p.ready || '1/1').split('/')[1] && (p.status || 'Running') === 'Running';
+    const ip = waiting ? '' : spec.hostNetwork ? nodeIPs[p.node] : p.ip;
     const kapi = 'kube-api-access-' + podSuffix(p.name + '/kapi');
     const L = [`Name:\t${p.name}`, 'Namespace:\tpayments', 'Priority:\t0', 'Service Account:\tdefault', `Node:\t${p.node}/${nodeIPs[p.node]}`,
       `Start Time:\t${STARTED}`];
     L.push(...labelLines('Labels:', labels));
-    L.push('Annotations:\t<none>', `Status:\t${p.status || 'Running'}`, `IP:\t${ip}`, 'IPs:', `  IP:\t${ip}`);
+    L.push('Annotations:\t<none>', `Status:\t${waiting ? 'Pending' : p.status || 'Running'}`, `IP:\t${ip}`, ...(ip ? ['IPs:', `  IP:\t${ip}`] : ['IPs:\t<none>']));
     if (owner) L.push(`Controlled By:\t${owner}`);
     L.push('Containers:');
     for (const c of spec.containers || []) {
       const image = c.image || '';
       const repo = image.includes('/') ? 'docker.io/' + image.split(':')[0] : 'docker.io/library/' + image.split(':')[0];
-      L.push(`  ${c.name}:`, `    Container ID:\tcontainerd://${execId(p.name + c.name)}`, `    Image:\t${image}`,
-        `    Image ID:\t${repo}@sha256:${execId(image)}`,
+      L.push(`  ${c.name}:`, `    Container ID:\t${waiting ? '' : 'containerd://' + execId(p.name + c.name)}`, `    Image:\t${image}`,
+        `    Image ID:\t${waiting ? '' : repo + '@sha256:' + execId(image)}`,
         `    Port:\t${(c.ports || []).map(x => x.containerPort + '/' + (x.protocol || 'TCP')).join(', ') || '<none>'}`,
         `    Host Port:\t${(c.ports || []).map(x => (x.hostPort ?? (spec.hostNetwork ? x.containerPort : 0)) + '/' + (x.protocol || 'TCP')).join(', ') || '<none>'}`);
       if (c.command) L.push('    Command:', ...c.command.map(a => '      ' + a));
       if (c.args) L.push('    Args:', ...c.args.map(a => '      ' + a));
-      L.push('    State:\tRunning', `      Started:\tFri, 04 Dec 2026 09:14:23 +0000`, `    Ready:\t${ready ? 'True' : 'False'}`, `    Restart Count:\t${p.restarts ?? 0}`);
+      L.push(...(waiting ? ['    State:\tWaiting', `      Reason:\t${waiting}`] : ['    State:\tRunning', '      Started:\tFri, 04 Dec 2026 09:14:23 +0000']),
+        `    Ready:\t${ready ? 'True' : 'False'}`, `    Restart Count:\t${p.restarts ?? 0}`);
       const lim = c.resources?.limits || {}, req = { ...lim, ...(c.resources?.requests || {}) };
       if (Object.keys(lim).length) L.push('    Limits:', ...Object.keys(lim).sort().map(k => `      ${k}:\t${lim[k]}`));
       if (Object.keys(req).length) L.push('    Requests:', ...Object.keys(req).sort().map(k => `      ${k}:\t${req[k]}`));
@@ -633,7 +638,7 @@
       L.push('    Mounts:', ...mounts.map(m => `      ${m.mountPath} from ${m.name} (${m.readOnly ? 'ro' : 'rw'}${m.subPath ? ',path="' + m.subPath + '"' : ''})`));
     }
     const cond = ready ? 'True' : 'False';
-    L.push('Conditions:', '  Type                        Status', '  PodReadyToStartContainers   True ', '  Initialized                 True ',
+    L.push('Conditions:', '  Type                        Status', `  PodReadyToStartContainers   ${waiting ? 'False' : 'True'} `, '  Initialized                 True ',
       `  Ready                       ${cond} `, `  ContainersReady             ${cond} `, '  PodScheduled                True ', 'Volumes:');
     for (const v of spec.volumes || []) {
       L.push(`  ${v.name}:`, ...volumeLines(v));

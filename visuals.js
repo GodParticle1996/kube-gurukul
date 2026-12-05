@@ -1818,3 +1818,29 @@ VISUALS['inc-sts-partition'] = {
     ],
   },
 };
+VISUALS['inc-init-request'] = {
+  t: 'Pod kahan baithe?', scene: {
+    nodes: [
+      {"id":"step0","col":0,"row":0,"icon":"🧾","label":"notify Pod","sub":"App 32Mi maangta hai"},
+      {"id":"step1","col":1,"row":0,"icon":"🧮","label":"scheduler","sub":"Poori request ginta hai"},
+      {"id":"step2","col":2,"row":0,"icon":"🖥️","label":"workers","sub":"Har ek mein ~11.6Gi"},
+    ],
+    steps: [
+      {"from":"step0","to":"step1","label":"naya release","say":"Release ke baad notify Pod bana. Usmein app ke alawa ek naya step bhi hai.","tone":"good"},
+      {"from":"step1","to":"step2","label":"Insufficient memory","say":"Scheduler ko koi worker nahi mila. Pod Pending reh gaya.","tone":"bad"},
+    ],
+  },
+};
+VISUALS['inc-env-order'] = {
+  t: 'Receipt ka pata', scene: {
+    nodes: [
+      {"id":"step0","col":0,"row":0,"icon":"📋","label":"env list","sub":"Upar se neeche"},
+      {"id":"step1","col":1,"row":0,"icon":"🧾","label":"notify","sub":"DEST_URL padhta hai"},
+      {"id":"step2","col":2,"row":0,"icon":"📒","label":"ledger","sub":"Receipt ka ghar"},
+    ],
+    steps: [
+      {"from":"step0","to":"step1","label":"Pod start","say":"Kubernetes env list ko upar se neeche bharta hai, phir notify ko deta hai.","tone":"good"},
+      {"from":"step1","to":"step2","label":"literal URL","say":"notify ko URL mein $(LEDGER_HOST) jaisa ka taisa mila. Receipt nahi gayi.","tone":"bad"},
+    ],
+  },
+};

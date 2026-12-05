@@ -1,0 +1,64 @@
+{
+  "inc-init-request|t0": [
+    "kubectl get pods",
+    "kubectl logs deploy/notify",
+    "kubectl get events --field-selector reason=FailedScheduling",
+    "kubectl get deploy notify -o jsonpath='{.spec.template.spec.containers[*].resources.requests.memory}'",
+    "kubectl set resources deploy notify -c notify --requests=memory=32Mi",
+    "kubectl set resources deploy notify -c notify --requests=memory=16Mi",
+    "kubectl get pods",
+    "kubectl describe pod -l app=notify",
+    "kubectl set resources deploy notify -c notify --requests=memory=128Mi",
+    "kubectl rollout restart deploy/notify",
+    "kubectl rollout status deploy/notify --timeout=20s",
+    "kubectl get rs",
+    "kubectl logs deploy/notify -c check-config",
+    "kubectl patch deploy notify --type=json -p='[{\"op\":\"remove\",\"path\":\"/spec/template/spec/initContainers\"}]'",
+    "kubectl get pods",
+    "kubectl logs deploy/notify",
+    {
+      "edit": "notify.yaml",
+      "change": [
+        [
+          "memory: 48Gi",
+          "memory: 16Mi"
+        ]
+      ]
+    },
+    "kubectl apply -f notify.yaml",
+    "kubectl get pods -o wide",
+    "kubectl logs deploy/notify -c check-config"
+  ],
+  "inc-env-order|t0": [
+    "kubectl get pods -o wide",
+    "kubectl logs deploy/notify --tail=3",
+    "kubectl exec deploy/notify -- printenv DEST_URL",
+    "kubectl exec deploy/notify -- wget -qO- 'http://$(LEDGER_HOST):8080/receipt'",
+    "kubectl exec deploy/notify -- wget -qO- http://ledger:8080/receipt",
+    "kubectl set env deploy/notify DEST_URL=http://${LEDGER_HOST}:8080/receipt",
+    "kubectl exec deploy/notify -- printenv DEST_URL",
+    "kubectl logs deploy/notify --tail=2",
+    "kubectl set env deploy/notify DEST_URL=http://$(LEDGER_HOST):8080/receipt",
+    "kubectl logs deploy/notify --tail=2",
+    "kubectl set env deploy/notify 'DEST_URL=http://$(LEDGER_HOST):8080/receipt'",
+    "kubectl set env deploy/notify LEDGER_HOST=ledger",
+    "kubectl set env deploy/notify --list",
+    "kubectl rollout restart deploy/notify",
+    "kubectl logs deploy/notify --tail=2",
+    "kubectl exec deploy/notify -- env",
+    "kubectl describe pod -l app=notify",
+    {
+      "edit": "notify.yaml",
+      "change": [
+        [
+          "        - name: DEST_URL\n          value: http://$(LEDGER_HOST):8080/receipt\n        - name: LEDGER_HOST\n          value: ledger",
+          "        - name: LEDGER_HOST\n          value: ledger\n        - name: DEST_URL\n          value: http://$(LEDGER_HOST):8080/receipt"
+        ]
+      ]
+    },
+    "kubectl apply -f notify.yaml",
+    "kubectl get pods",
+    "kubectl exec deploy/notify -- printenv DEST_URL",
+    "kubectl logs deploy/notify --tail=2"
+  ]
+}

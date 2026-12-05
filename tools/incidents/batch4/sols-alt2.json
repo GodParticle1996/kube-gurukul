@@ -1,0 +1,9 @@
+{
+  "inc-env-order|t0": [
+    "kubectl logs deploy/notify --tail=2",
+    "kubectl exec deploy/notify -- printenv DEST_URL",
+    "kubectl get deploy notify -o jsonpath='{.spec.template.spec.containers[0].env[*].name}'",
+    "kubectl patch deploy notify --type=json -p='[{\"op\":\"move\",\"from\":\"/spec/template/spec/containers/0/env/1\",\"path\":\"/spec/template/spec/containers/0/env/0\"}]'",
+    "kubectl logs deploy/notify --tail=2"
+  ]
+}

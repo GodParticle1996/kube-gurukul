@@ -22,6 +22,7 @@
      tailOf(text, m), withHits(base, c)       → `kubectl logs --tail=N` + request log
      dfOut(rows, human) / busyboxDf(rows, args, exists) → busybox df (errors bhi asli)
      describePod(row, spec, {events}) / describeDeploy(doc, {status, conditions, events}) → asli v1.37 describe; tabwrite(lines) / describeTable(rows) = describe ka format
+     podEvents(name, node, spec) / getEvents(rows, pod) / eventsRule(rows) → Pod ke events (describe aur get events dono)
      question(q, choices, answer, explain[]), level(info) → level ka same skeleton
 */
 (function () {
@@ -45,6 +46,9 @@
   });
   const deployment = name => ({ name, ready: '1/1', upToDate: 1, available: 1, age: '44s' });
   const service = (name, port, ip = '10.96.0.43') => ({ name, type: 'ClusterIP', clusterIP: ip, ports: port + '/TCP', age: '44s' });
+  // pod-template-hash jaisa: 32-bit hash ka decimal, har ank asli SafeEncodeString se 4-9/b/c/d/f ban jaata hai (688ccb5f9b jaisa).
+  const rsHash = text => { let h = 2166136261; for (const ch of text) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+    return String(h >>> 0).split('').map(d => '456789bcdf'[d]).join(''); };
   const target = (app, name) => `(?:deploy(?:ment)?/${app}|(?:pod/)?${name})`;
   const podSuffix = name => Array.from(execId(name).slice(0, 5), ch => 'bcdfghjklmnpqrstvwxz2456789'[parseInt(ch, 16)]).join('');
 
@@ -216,6 +220,11 @@
           return invalid(`${path}.restartPolicy: Unsupported value: "${ctr.restartPolicy}"`);
         for (const k of ['args','command']) if (ctr[k] != null && !(Array.isArray(ctr[k]) && ctr[k].every(x => typeof x === 'string'))) return invalid(`${path}.${k}: expected a list of strings`);
         for (const r of ['limits','requests']) for (const v of Object.values(ctr.resources?.[r] || {})) if (Number.isNaN(qty(v))) return qtyError(doc.kind);
+        // request > limit → asli error (kind v1.37, 2026-12-04: "... must be less than or equal to memory limit of 64Mi")
+        for (const [res, lim] of Object.entries(ctr.resources?.limits || {})) {
+          const req = ctr.resources?.requests?.[res];
+          if (req != null && qty(req) > qty(lim)) return invalid(`${path}.resources.requests: Invalid value: "${req}": must be less than or equal to ${res} limit of ${lim}`);
+        }
         for (const probe of ['readinessProbe','livenessProbe','startupProbe']) {
           const p = ctr[probe];
           if (p == null) continue;
@@ -407,6 +416,8 @@
           ? `HTTP/1.0 ${r.code} OK\n${srv}${date}Content-type: text/html\nContent-Length: ${len}\nLast-Modified: Thu, 03 Dec 2026 18:06:40 GMT\n`
           : `HTTP/1.0 ${r.code} File not found\n${srv}${date}Connection: close\nContent-Type: text/html;charset=utf-8\nContent-Length: ${len}\n`;
       }
+      // r.headers (nginx): Content-Type ke baad ki asli lines, jaise Last-Modified / ETag / Accept-Ranges (kind capture)
+      if (r.headers) return `HTTP/1.1 ${r.code} ${reasons.nginx[r.code]}\nServer: nginx/1.27.5\n${date}${r.headers}`;
       return `HTTP/1.1 ${r.code} ${reasons.nginx[r.code]}\nServer: nginx/1.27.5\n${date}Content-Type: ${path.endsWith('.txt') ? 'text/plain' : 'text/html'}\nContent-Length: ${len}\nConnection: keep-alive\n`;
     }
     function evidence(s, r, t, shown, client) {
@@ -446,7 +457,8 @@
       if (t.unknown) return fail(6, `curl: (6) Could not resolve host: ${t.unknown}`);
       const head = flags.includes('I') || args.includes('--head');
       const r = fetch(s, t, client, head ? 'HEAD' : 'GET');
-      const write = (opt('--write-out', 'w') || '').replace(/%\{(?:http_code|response_code)\}/g, String(r.code || '000')).replace(/\\n/g, '\n');
+      const write = (opt('--write-out', 'w') || '').replace(/%\{(?:http_code|response_code)\}/g, String(r.code || '000'))
+        .replace(/%\{size_download\}/g, String(r.code && !head ? bodyBytes(r) : 0)).replace(/%\{time_total\}/g, r.time || '0.004211').replace(/\\n/g, '\n');
       if (r.timeout) {
         const limit = Number(opt('--max-time', 'm') ?? opt('--connect-timeout'));
         const msg = Number.isFinite(limit) && limit > 0 ? `curl: (28) Connection timed out after ${Math.round(limit * 1000) + (limit === 3 && opt('--connect-timeout') ? 8 : 7)} milliseconds`
@@ -643,7 +655,9 @@
   /* describePod(row, spec, opts) → kind v1.37 jaisa `kubectl describe pod` (format 2026-12-04 capture se).
      row = pod() wali row (name, labels, ip, node, ready, status, restarts); spec = Pod spec (containers, volumes …).
      opts: { events: [[type, reason, age, from, message]], owner: 'ReplicaSet/x' | 'StatefulSet/x' | null,
-             waiting: 'ContainerCreating' (Pod Pending: khaali IP, khaali Container/Image ID, State Waiting) }
+             waiting: 'ContainerCreating' (Pod Pending: khaali IP, khaali Container/Image ID, State Waiting),
+             unscheduled: true (kisi node par nahi: Node <none>, na ID na State lines, sirf PodScheduled False) }
+     spec.initContainers → "Init Containers:" hissa (chalne ke baad State Terminated / Completed / Exit Code 0).
      StatefulSet Pod: owner 'StatefulSet/ledger' + row.labels mein controller-revision-hash, pod-index, pod-name khud do. */
   function describePod(p, spec, o = {}) {
     const owner = o.owner !== undefined ? o.owner : /-[a-z0-9]{8,10}-[a-z0-9]{5}$/.test(p.name) ? 'ReplicaSet/' + p.name.replace(/-[^-]+$/, '') : null;
@@ -657,10 +671,9 @@
     const L = [`Name:\t${p.name}`, 'Namespace:\tpayments', 'Priority:\t0', 'Service Account:\tdefault', `Node:\t${unscheduled?'<none>':p.node+'/'+nodeIPs[p.node]}`,
       ...(unscheduled?[]:[`Start Time:\t${o.started || STARTED}`])];
     L.push(...labelLines('Labels:', labels));
-    L.push('Annotations:\t<none>', `Status:\t${waiting ? 'Pending' : p.status || 'Running'}`, `IP:\t${ip}`, ...(ip ? ['IPs:', `  IP:\t${ip}`] : ['IPs:\t<none>']));
+    L.push('Annotations:\t<none>', `Status:\t${waiting || unscheduled ? 'Pending' : p.status || 'Running'}`, `IP:\t${ip}`, ...(ip ? ['IPs:', `  IP:\t${ip}`] : ['IPs:\t<none>']));
     if (owner) L.push(`Controlled By:\t${owner}`);
-    L.push('Containers:');
-    for (const c of spec.containers || []) {
+    const ctrBlock = (c, init) => {
       const image = c.image || '';
       const repo = image.includes('/') ? 'docker.io/' + image.split(':')[0] : 'docker.io/library/' + image.split(':')[0];
       // Pending (ContainerCreating): Container ID / Image ID lines hoti hain par khaali (kind capture, cat -A se dekha). Unscheduled: lines hi nahi.
@@ -670,8 +683,11 @@
         `    Host Port:\t${(c.ports || []).map(x => (x.hostPort ?? (spec.hostNetwork ? x.containerPort : 0)) + '/' + (x.protocol || 'TCP')).join(', ') || '<none>'}`);
       if (c.command) L.push('    Command:', ...c.command.map(a => '      ' + a));
       if (c.args) L.push('    Args:', ...c.args.map(a => '      ' + a));
-      if (!unscheduled) L.push(...(waiting ? ['    State:\tWaiting', `      Reason:\t${waiting}`] : ['    State:\tRunning', '      Started:\tFri, 04 Dec 2026 09:14:23 +0000']),
-        `    Ready:\t${ready ? 'True' : 'False'}`, `    Restart Count:\t${p.restarts ?? 0}`);
+      // init container chal ke khatam: Terminated/Completed (kind capture 2026-12-04)
+      if (!unscheduled) L.push(...(init && !waiting ? ['    State:\tTerminated', '      Reason:\tCompleted', '      Exit Code:\t0',
+          '      Started:\tFri, 04 Dec 2026 09:14:23 +0000', '      Finished:\tFri, 04 Dec 2026 09:14:23 +0000']
+        : waiting ? ['    State:\tWaiting', `      Reason:\t${waiting}`] : ['    State:\tRunning', '      Started:\tFri, 04 Dec 2026 09:14:23 +0000']),
+        `    Ready:\t${init && !waiting ? 'True' : ready ? 'True' : 'False'}`, `    Restart Count:\t${init ? 0 : p.restarts ?? 0}`);
       const lim = c.resources?.limits || {}, req = { ...lim, ...(c.resources?.requests || {}) };
       if (Object.keys(lim).length) L.push('    Limits:', ...Object.keys(lim).sort().map(k => `      ${k}:\t${lim[k]}`));
       if (Object.keys(req).length) L.push('    Requests:', ...Object.keys(req).sort().map(k => `      ${k}:\t${req[k]}`));
@@ -682,7 +698,10 @@
       const mounts = [...(c.volumeMounts || []), { mountPath: '/var/run/secrets/kubernetes.io/serviceaccount', name: kapi, readOnly: true }]
         .sort((x, y) => x.mountPath < y.mountPath ? -1 : 1);
       L.push('    Mounts:', ...mounts.map(m => `      ${m.mountPath} from ${m.name} (${m.readOnly ? 'ro' : 'rw'}${m.subPath ? ',path="' + m.subPath + '"' : ''})`));
-    }
+    };
+    if (spec.initContainers?.length) { L.push('Init Containers:'); spec.initContainers.forEach(c => ctrBlock(c, true)); }
+    L.push('Containers:');
+    (spec.containers || []).forEach(c => ctrBlock(c, false));
     const cond = ready ? 'True' : 'False';
     if (unscheduled) L.push('Conditions:', '  Type           Status', '  PodScheduled   False ', 'Volumes:');
     else L.push('Conditions:', '  Type                        Status', `  PodReadyToStartContainers   ${waiting ? 'False' : 'True'} `, '  Initialized                 True ',
@@ -727,8 +746,9 @@
       `Replicas:\t${n} desired | ${st.updated} updated | ${st.total} total | ${st.available} available | ${st.unavailable} unavailable`,
       `StrategyType:\t${type}`, `MinReadySeconds:\t${sp.minReadySeconds || 0}`];
     if (type === 'RollingUpdate') L.push(`RollingUpdateStrategy:\t${ru.maxUnavailable ?? '25%'} max unavailable, ${ru.maxSurge ?? '25%'} max surge`);
-    L.push('Pod Template:', ...labelLines('  Labels:', sp.template.metadata?.labels), '  Containers:');
-    for (const c of ps.containers || []) {
+    L.push('Pod Template:', ...labelLines('  Labels:', sp.template.metadata?.labels));
+    const groups = [...(ps.initContainers?.length ? [['  Init Containers:', ps.initContainers]] : []), ['  Containers:', ps.containers || []]];
+    for (const [title, list] of groups) { L.push(title); for (const c of list) {
       const ports = (c.ports || []).map(x => x.containerPort + '/' + (x.protocol || 'TCP')).join(', ');
       const hostPorts = (c.ports || []).filter(x => x.hostPort).map(x => x.hostPort + '/' + (x.protocol || 'TCP')).join(', ');
       L.push(`   ${c.name}:`, `    Image:\t${c.image}`, `    Port:\t${ports || '<none>'}`, `    Host Port:\t${hostPorts || (ports ? '0/TCP' : '<none>')}`);
@@ -742,7 +762,7 @@
       L.push(...envLines(c, null));
       const mounts = [...(c.volumeMounts || [])].sort((x, y) => x.mountPath < y.mountPath ? -1 : 1);
       L.push(...(mounts.length ? ['    Mounts:', ...mounts.map(m => `      ${m.mountPath} from ${m.name} (${m.readOnly ? 'ro' : 'rw'}${m.subPath ? ',path="' + m.subPath + '"' : ''})`)] : ['    Mounts:\t<none>']));
-    }
+    } }
     const vols = ps.volumes || [];
     L.push(...(vols.length ? ['  Volumes:', ...vols.flatMap(v => [`   ${v.name}:`, ...volumeLines(v)])] : ['  Volumes:\t<none>']));
     const sel = Object.entries(ps.nodeSelector || {}).map(([k, v]) => k + '=' + v).join(',');
@@ -1082,6 +1102,43 @@ Events:
       }});
   }
 
+  /* podEvents(name, node, spec, {age, started}) → naye Pod ke Normal events, describe pod ke format mein
+     (init containers pehle, "spec.initContainers{x}: " prefix ke saath — kind v1.37 capture 2026-12-04).
+     getEvents(rows, podName) → wahi events `kubectl get events` ke format mein (prefix nahi hota, OBJECT pod/x). */
+  function podEvents(name, node, spec, o = {}) {
+    const age = o.age || '44s', started = o.started || '43s';
+    const ev = [['Normal', 'Scheduled', age, 'default-scheduler', `Successfully assigned payments/${name} to ${node}`]];
+    for (const [group, list] of [['initContainers', spec.initContainers || []], ['containers', spec.containers || []]])
+      for (const c of list) {
+        const p = `spec.${group}{${c.name}}: `;
+        ev.push(['Normal', 'Pulled', started, 'kubelet', `${p}Container image "${c.image}" already present on machine and can be accessed by the pod`],
+          ['Normal', 'Created', started, 'kubelet', p + 'Container created'], ['Normal', 'Started', started, 'kubelet', p + 'Container started']);
+      }
+    return ev;
+  }
+  const getEvents = (rows, podName) => rows.map(([type, reason, age, , msg]) => [age.replace(/ \(x.*/, ''), type, reason, 'pod/' + podName, msg.replace(/^spec\.\w+\{[^}]+\}: /, '')]);
+  /* eventsRule(rows) → `kubectl get events` (+ --sort-by, -A nahi). rows(s) = [[lastSeen, type, reason, object, message]].
+     --field-selector: reason= / type= / involvedObject.name= / involvedObject.kind= (comma se kai), != bhi.
+     Khaali → asli "No resources found in payments namespace." */
+  function eventsRule(rows, onRead) {
+    return rule('get (?:ev|events?)((?: (?:--sort-by[ =]\\S+|--field-selector[ =]\\S+|-o wide))*)', (s, m) => {
+      const sel = ((m[1] || '').match(/--field-selector[ =](\S+)/) || [])[1];
+      const keys = { reason: 2, type: 1, 'involvedObject.name': 3, 'involvedObject.kind': 3 };
+      let list = rows(s);
+      for (const part of sel ? sel.replace(/^['"]|['"]$/g, '').split(',') : []) {
+        const t = part.match(/^([\w.]+)(!=|==|=)(.*)$/);
+        // asli text (kind v1.37, 2026-12-04): "... field selector "foo=bar": field label not supported: foo"
+        if (!t || !(t[1] in keys)) return bad(`Error from server (BadRequest): Unable to find "/v1, Resource=events" that match label selector "", field selector "${sel}": field label not supported: ${t ? t[1] : part}`);
+        const val = r => t[1] === 'involvedObject.name' ? r[3].split('/')[1] : t[1] === 'involvedObject.kind' ? { pod: 'Pod', replicaset: 'ReplicaSet', deployment: 'Deployment', persistentvolumeclaim: 'PersistentVolumeClaim' }[r[3].split('/')[0]] : r[keys[t[1]]];
+        list = list.filter(r => (val(r) === t[3]) === (t[2] !== '!='));
+      }
+      if (!list.length) return 'No resources found in payments namespace.';
+      const out = KG.oncall.tbl([['LAST SEEN', 'TYPE', 'REASON', 'OBJECT', 'MESSAGE'], ...list]);
+      if (onRead) onRead(s, out, list);
+      return out;
+    });
+  }
+
   function question(q, choices, answer, explain) {
     if (Array.isArray(explain)) {
       // Quiz ke feedback mein har choice aur uski wajah saath dikhao.
@@ -1105,7 +1162,6 @@ Events:
   KG.incidentKit = {
     bad, notFound, execId, missingTool, NS, words, edit, pod, deployment, service, target, podSuffix,
     record, seen, after, changed, rule, remote, getYAML, format, podSpec, main, binary, size, qty,
-    controllerMission, pvcView, replicaSetView, revisionView, resourceView, controllerView, nodeInventory, nodeView, eligibleNodes, workloadPods, eventView, rolloutView, kindRe, describeController, describeClaim,
-    objectRead, sliceReads, podReads, resourceChanges, tabwrite, describeTable, describePod, describeDeploy, probeText, dfOut, busyboxDf, validateDoc, storedManifest, mission, patchRule, tailOf, withHits, http, nginxError, nginxWelcome, pyErrorPage, question, level,
+    controllerMission, pvcView, replicaSetView, revisionView, resourceView, controllerView, nodeInventory, nodeView, eligibleNodes, workloadPods, eventView, rolloutView, kindRe, describeController, describeClaim, objectRead, sliceReads, podReads, resourceChanges, tabwrite, describeTable, describePod, describeDeploy, probeText, dfOut, busyboxDf, validateDoc, storedManifest, mission, patchRule, tailOf, withHits, http, nginxError, nginxWelcome, pyErrorPage, question, level, rsHash, podEvents, getEvents, eventsRule,
   };
 })();

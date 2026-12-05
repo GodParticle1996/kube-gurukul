@@ -1,0 +1,17 @@
+{
+  "inc-init-request|t0": [
+    "kubectl describe pod -l app=notify",
+    "kubectl set resources deploy notify --requests=memory=16Mi",
+    "kubectl rollout status deploy/notify --timeout=20s",
+    "kubectl logs deploy/notify -c check-config"
+  ],
+  "inc-env-order|t0": [
+    "kubectl logs deploy/notify --tail=2",
+    "kubectl exec deploy/notify -- printenv DEST_URL",
+    "kubectl set env deploy/notify --list",
+    "kubectl set env deploy/notify DEST_URL-",
+    "kubectl set env deploy/notify 'DEST_URL=http://$(LEDGER_HOST):8080/receipt'",
+    "kubectl get deploy notify -o jsonpath='{.spec.template.spec.containers[0].env[*].name}'",
+    "kubectl logs deploy/notify --tail=2"
+  ]
+}

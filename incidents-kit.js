@@ -14,6 +14,9 @@
      getYAML(kindRe, name, out), format(doc), podSpec(doc), main(c)
      validateDoc(doc, original) → asli API jaisa error ya ''        qty('32Mi') → bytes (ya NaN)
      mission(spec)            → terminal mission (✏️ editable file + apply + patch + fallback exec)
+     controllerMission(opts) → mission with a live controller, nodes, Pod reads and rollout writes
+     resourceView / nodeView / pvcView / replicaSetView / revisionView → kubectl get and label selectors
+     describeController / describeClaim / eventView / rolloutView → batch 3 kind v1.37 output
      patchRule(kindRe, name, install, patchFileText)
      http(opts)               → curl + busybox wget + endpoints/describe svc rules (dekho neeche; onDescribe(s) = describe svc ka hook)
      tailOf(text, m), withHits(base, c)       → `kubectl logs --tail=N` + request log
@@ -131,6 +134,8 @@
         if (!Number.isInteger(p?.port) || p.port < 1 || p.port > 65535) return invalid(`spec.ports[${i}].port: Invalid value: ${JSON.stringify(p?.port)}: must be between 1 and 65535, inclusive`);
       return '';
     }
+    if (doc.kind==='Deployment' && doc.spec?.strategy?.type==='Recreate' && doc.spec.strategy.rollingUpdate!=null)
+      return invalid("spec.strategy.rollingUpdate: Forbidden: may not be specified when strategy `type` is 'Recreate'");
     const job = doc.kind === 'CronJob';
     const specKeys = job ? ['schedule','timeZone','suspend','concurrencyPolicy','jobTemplate','startingDeadlineSeconds','successfulJobsHistoryLimit','failedJobsHistoryLimit'] :
       doc.kind === 'StatefulSet' ? ['replicas','selector','template','serviceName','updateStrategy','podManagementPolicy','volumeClaimTemplates','minReadySeconds','revisionHistoryLimit','persistentVolumeClaimRetentionPolicy','ordinals'] :
@@ -144,6 +149,37 @@
     if (ps.initContainers != null && !Array.isArray(ps.initContainers)) return invalid(`${prefix}.initContainers: expected an array`);
     const unknown = extra(ps, PODSPEC_KEYS);
     if (unknown) return strict(`${prefix}.${unknown}`);
+    if(ps.nodeSelector!=null && (typeof ps.nodeSelector!=='object' || Array.isArray(ps.nodeSelector) || Object.values(ps.nodeSelector).some(x=>typeof x!=='string')))
+      return invalid(prefix+'.nodeSelector: expected a map of labels');
+    if(ps.tolerations!=null && (!Array.isArray(ps.tolerations) || ps.tolerations.some(t=>!t || typeof t!=='object')))
+      return invalid(prefix+'.tolerations: expected a list of tolerations');
+    const required=ps.affinity?.nodeAffinity?.requiredDuringSchedulingIgnoredDuringExecution;
+    if(required!=null){
+      const field=prefix+'.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms';
+      if(!Array.isArray(required.nodeSelectorTerms) || !required.nodeSelectorTerms.length)return invalid(field+': Required value');
+      for(const t of required.nodeSelectorTerms){
+        if(!t || typeof t!=='object')return invalid(field+': expected a node selector term');
+        for(const key of ['matchFields','matchExpressions']){
+          if(t[key]==null)continue;
+          if(!Array.isArray(t[key]) || t[key].some(e=>!e?.key || !['In','NotIn','Exists','DoesNotExist','Gt','Lt'].includes(e.operator) || (e.values!=null && !Array.isArray(e.values))))
+            return invalid(field+'.'+key+': invalid node selector requirement');
+        }
+      }
+    }
+    const strategyKey=doc.kind==='Deployment'?'strategy':'updateStrategy', strategy=doc.spec?.[strategyKey];
+    if(strategy!=null){
+      const field='spec.'+strategyKey;
+      const k=extra(strategy,['type','rollingUpdate']);
+      if(k)return strict(field+'.'+k);
+      const other=doc.kind==='Deployment'?'Recreate':'OnDelete';
+      if(strategy.type!=null && !['RollingUpdate',other].includes(strategy.type))return invalid(field+'.type: Unsupported value: "'+strategy.type+'": supported values: "'+other+'", "RollingUpdate"');
+      const ru=strategy.rollingUpdate;
+      const sub=extra(ru,doc.kind==='StatefulSet'?['partition','maxUnavailable']:['maxSurge','maxUnavailable']);
+      if(sub)return strict(field+'.rollingUpdate.'+sub);
+      if(ru?.partition!=null && (!Number.isInteger(ru.partition) || ru.partition<0))return invalid(field+'.rollingUpdate.partition: must be greater than or equal to 0');
+      if(doc.kind==='Deployment' && ['maxSurge','maxUnavailable'].every(k=>[0,'0%'].includes(ru?.[k])))
+        return invalid('spec.strategy.rollingUpdate.maxUnavailable: Invalid value: 0: may not be 0 when `maxSurge` is 0');
+    }
     if (!job) {
       const want = JSON.stringify(original.spec.selector), got = JSON.stringify(doc.spec.selector);
       if (want !== got) return invalid('spec.selector: Invalid value: ' + got + ': field is immutable');
@@ -218,6 +254,7 @@
     function install(s, doc, verb = 'configured') {
       const error = validateDoc(doc, original);
       if (error) return bad(error);
+      if (spec.manageDeletion && s.cluster.deleted) { s.cluster.deleted=false; verb='created'; }
       s.cluster.manifest = storedManifest(doc);
       if (spec.onInstall) spec.onInstall(s, doc);
       changed(s);
@@ -318,6 +355,8 @@
     nginx: { 200: 'OK', 302: 'Moved Temporarily', 403: 'Forbidden', 404: 'Not Found', 503: 'Service Temporarily Unavailable' },
   };
   const pyErrorPage = code => `<!DOCTYPE HTML>\n<html lang="en">\n    <head>\n        <meta charset="utf-8">\n        <title>Error response</title>\n    </head>\n    <body>\n        <h1>Error response</h1>\n        <p>Error code: ${code}</p>\n        <p>Message: File not found.</p>\n        <p>Error code explanation: ${code} - Nothing matches the given URI.</p>\n    </body>\n</html>`;
+  const nginxError = (code, reason) => `<html>\n<head><title>${code} ${reason}</title></head>\n<body>\n<center><h1>${code} ${reason}</h1></center>\n<hr><center>nginx/1.27.5</center>\n</body>\n</html>`;
+  const nginxWelcome = '<!DOCTYPE html>\n<html>\n<head>\n<title>Welcome to nginx!</title>\n<style>\nhtml { color-scheme: light dark; }\nbody { width: 35em; margin: 0 auto;\nfont-family: Tahoma, Verdana, Arial, sans-serif; }\n</style>\n</head>\n<body>\n<h1>Welcome to nginx!</h1>\n<p>If you see this page, the nginx web server is successfully installed and\nworking. Further configuration is required.</p>\n\n<p>For online documentation and support please refer to\n<a href="http://nginx.org/">nginx.org</a>.<br/>\nCommercial support is available at\n<a href="http://nginx.com/">nginx.com</a>.</p>\n\n<p><em>Thank you for using nginx.</em></p>\n</body>\n</html>';
   function http(o) {
     const kind = o.kind || 'python';
     const svcPort = o.port || 80;
@@ -329,7 +368,7 @@
       let dest;
       try { dest = new URL(/^[a-z]+:\/\//i.test(raw) ? raw : 'http://' + raw); } catch { return { malformed: true }; }
       const name = dest.hostname;
-      const toSvc = svcNames.includes(name) || name === o.svcIP;
+      const toSvc = o.host && (svcNames.includes(name) || name === o.svcIP);
       const be = backends.find(b => b.ip === name);
       if (!toSvc && !be) return { unknown: name };
       const port = dest.port ? Number(dest.port) : dest.protocol === 'https:' ? 443 : 80;
@@ -483,6 +522,7 @@
       remote(clientRe, 'wget(?: (.*))?', (s, m) => wget(s, m, clientOf(s, m))),
       remote(clientRe, 'curl(?: (.*))?', (s, m) => curl(s, m, clientOf(s, m))),
     ];
+    if (o.clientsOnly) return rules.slice(-2);
     if (o.bare !== false) {
       rules.push({ re: /^curl(?: (.*))?$/, out: (s, m) => m.length ? curl(s, [m[0], null, m[1]], o.clients[0]) : '' });
       rules.push({ re: /^wget(?: (.*))?$/, out: (s, m) => m.length ? wget(s, [m[0], null, m[1]], o.clients[0]) : '' });
@@ -490,39 +530,43 @@
     return rules;
   }
 
+  function objectOutput(doc,mode) {
+    let out;
+    if (mode === 'yaml') out = format(doc);
+    else if (mode === 'json') out = JSON.stringify(doc,null,2);
+    else {
+      const template = mode.slice(9).replace(/^(['"])(.*)\1$/, '$2');
+      const path = (obj,key) => {
+        const tokens = key.match(/\[\?\([^\]]+\)\]|\[\d+\]|\[\*\]|\.(?:\\.|[\w/-])+/g) || [];
+        let values = [obj];
+        for (const token of tokens) {
+          if (token === '[*]') values = values.flat();
+          else if (token.startsWith('[?')) {
+            const test = token.match(/@\.(\w+)==["']([^"']+)["']/);
+            values = test ? values.flat().filter(v => v?.[test[1]] === test[2]) : [];
+          } else {
+            const k = token.startsWith('[') ? Number(token.slice(1,-1)) : token.slice(1).replace(/\\\./g,'.');
+            values = values.map(v => v?.[k]).filter(v => v != null);
+          }
+        }
+        return values;
+      };
+      const render = (obj,expr) => expr.replace(/\{([^{}]+)\}/g, (_,key) =>
+        key.startsWith('"') ? JSON.parse(key) : path(obj,key).map(v => typeof v === 'object' ? JSON.stringify(v) : String(v)).join(' '));
+      try {
+        out = template.includes('{range ') ? template.replace(/\{range ([^}]+)\}([\s\S]*?)\{end\}/g,
+          (_,key,body) => path(doc,key).map(v => render(v,body)).join('')) : render(doc,template);
+      } catch { return bad('error: error parsing jsonpath'); }
+    }
+    return out;
+  }
   // Read live objects through the same formatter for YAML, JSON and kubectl field lookups.
   function objectRead(kind, name, read, onRead) {
     return rule('get '+kind+(name ? '[ /]'+name : '')+NS+' (?:-o[ =]?|--output[ =])(yaml|json|jsonpath=.+)', (s,m) => {
       const doc = read(s.cluster);
       if (doc == null) return notFound(kind.includes('pod')?'pods':kind,name);
       const mode = m[1];
-      let out;
-      if (mode === 'yaml') out = format(doc);
-      else if (mode === 'json') out = JSON.stringify(doc,null,2);
-      else {
-        const template = mode.slice(9).replace(/^(['"])(.*)\1$/, '$2');
-        const path = (obj,key) => {
-          const tokens = key.match(/\[\?\([^\]]+\)\]|\[\d+\]|\[\*\]|\.(?:\\.|[\w/-])+/g) || [];
-          let values = [obj];
-          for (const token of tokens) {
-            if (token === '[*]') values = values.flat();
-            else if (token.startsWith('[?')) {
-              const test = token.match(/@\.(\w+)==["']([^"']+)["']/);
-              values = test ? values.flat().filter(v => v?.[test[1]] === test[2]) : [];
-            } else {
-              const k = token.startsWith('[') ? Number(token.slice(1,-1)) : token.slice(1).replace(/\\\./g,'.');
-              values = values.map(v => v?.[k]).filter(v => v != null);
-            }
-          }
-          return values;
-        };
-        const render = (obj,expr) => expr.replace(/\{([^{}]+)\}/g, (_,key) =>
-          key.startsWith('"') ? JSON.parse(key) : path(obj,key).map(v => typeof v === 'object' ? JSON.stringify(v) : String(v)).join(' '));
-        try {
-          out = template.includes('{range ') ? template.replace(/\{range ([^}]+)\}([\s\S]*?)\{end\}/g,
-            (_,key,body) => path(doc,key).map(v => render(v,body)).join('')) : render(doc,template);
-        } catch { return bad('error: error parsing jsonpath'); }
-      }
+      const out=objectOutput(doc,mode);
       if (onRead && out) onRead(s,out,mode);
       return out;
     });
@@ -605,12 +649,13 @@
     const owner = o.owner !== undefined ? o.owner : /-[a-z0-9]{8,10}-[a-z0-9]{5}$/.test(p.name) ? 'ReplicaSet/' + p.name.replace(/-[^-]+$/, '') : null;
     const labels = { ...(p.labels || {}) };
     if (owner && owner.startsWith('ReplicaSet/')) labels['pod-template-hash'] = owner.split('-').pop();
+    const unscheduled=o.unscheduled===true;
     const waiting = o.waiting;
     const ready = !waiting && (p.ready || '1/1').split('/')[0] === (p.ready || '1/1').split('/')[1] && (p.status || 'Running') === 'Running';
-    const ip = waiting ? '' : spec.hostNetwork ? nodeIPs[p.node] : p.ip;
-    const kapi = 'kube-api-access-' + podSuffix(p.name + '/kapi');
-    const L = [`Name:\t${p.name}`, 'Namespace:\tpayments', 'Priority:\t0', 'Service Account:\tdefault', `Node:\t${p.node}/${nodeIPs[p.node]}`,
-      `Start Time:\t${STARTED}`];
+    const ip = waiting || unscheduled ? '' : spec.hostNetwork ? nodeIPs[p.node] : p.ip;
+    const kapi = o.kapi || 'kube-api-access-' + podSuffix(p.name + '/kapi');
+    const L = [`Name:\t${p.name}`, 'Namespace:\tpayments', 'Priority:\t0', 'Service Account:\tdefault', `Node:\t${unscheduled?'<none>':p.node+'/'+nodeIPs[p.node]}`,
+      ...(unscheduled?[]:[`Start Time:\t${o.started || STARTED}`])];
     L.push(...labelLines('Labels:', labels));
     L.push('Annotations:\t<none>', `Status:\t${waiting ? 'Pending' : p.status || 'Running'}`, `IP:\t${ip}`, ...(ip ? ['IPs:', `  IP:\t${ip}`] : ['IPs:\t<none>']));
     if (owner) L.push(`Controlled By:\t${owner}`);
@@ -618,13 +663,14 @@
     for (const c of spec.containers || []) {
       const image = c.image || '';
       const repo = image.includes('/') ? 'docker.io/' + image.split(':')[0] : 'docker.io/library/' + image.split(':')[0];
-      L.push(`  ${c.name}:`, `    Container ID:\t${waiting ? '' : 'containerd://' + execId(p.name + c.name)}`, `    Image:\t${image}`,
-        `    Image ID:\t${waiting ? '' : repo + '@sha256:' + execId(image)}`,
+      // Pending (ContainerCreating): Container ID / Image ID lines hoti hain par khaali (kind capture, cat -A se dekha). Unscheduled: lines hi nahi.
+      L.push(`  ${c.name}:`, ...(unscheduled?[]:[`    Container ID:\t${waiting?'':'containerd://'+execId(p.name+c.name)}`]), `    Image:\t${image}`,
+        ...(unscheduled?[]:[`    Image ID:\t${waiting?'':repo+'@sha256:'+execId(image)}`]),
         `    Port:\t${(c.ports || []).map(x => x.containerPort + '/' + (x.protocol || 'TCP')).join(', ') || '<none>'}`,
         `    Host Port:\t${(c.ports || []).map(x => (x.hostPort ?? (spec.hostNetwork ? x.containerPort : 0)) + '/' + (x.protocol || 'TCP')).join(', ') || '<none>'}`);
       if (c.command) L.push('    Command:', ...c.command.map(a => '      ' + a));
       if (c.args) L.push('    Args:', ...c.args.map(a => '      ' + a));
-      L.push(...(waiting ? ['    State:\tWaiting', `      Reason:\t${waiting}`] : ['    State:\tRunning', '      Started:\tFri, 04 Dec 2026 09:14:23 +0000']),
+      if (!unscheduled) L.push(...(waiting ? ['    State:\tWaiting', `      Reason:\t${waiting}`] : ['    State:\tRunning', '      Started:\tFri, 04 Dec 2026 09:14:23 +0000']),
         `    Ready:\t${ready ? 'True' : 'False'}`, `    Restart Count:\t${p.restarts ?? 0}`);
       const lim = c.resources?.limits || {}, req = { ...lim, ...(c.resources?.requests || {}) };
       if (Object.keys(lim).length) L.push('    Limits:', ...Object.keys(lim).sort().map(k => `      ${k}:\t${lim[k]}`));
@@ -638,7 +684,8 @@
       L.push('    Mounts:', ...mounts.map(m => `      ${m.mountPath} from ${m.name} (${m.readOnly ? 'ro' : 'rw'}${m.subPath ? ',path="' + m.subPath + '"' : ''})`));
     }
     const cond = ready ? 'True' : 'False';
-    L.push('Conditions:', '  Type                        Status', `  PodReadyToStartContainers   ${waiting ? 'False' : 'True'} `, '  Initialized                 True ',
+    if (unscheduled) L.push('Conditions:', '  Type           Status', '  PodScheduled   False ', 'Volumes:');
+    else L.push('Conditions:', '  Type                        Status', `  PodReadyToStartContainers   ${waiting ? 'False' : 'True'} `, '  Initialized                 True ',
       `  Ready                       ${cond} `, `  ContainersReady             ${cond} `, '  PodScheduled                True ', 'Volumes:');
     for (const v of spec.volumes || []) {
       L.push(`  ${v.name}:`, ...volumeLines(v));
@@ -744,6 +791,297 @@
     return errors.length ? bad(errors.join('\n') + '\n' + table + '\ncommand terminated with exit code 1') : table;
   }
 
+  // Batch 3, kind v1.37: one object model feeds get/list, describe and field reads.
+  function resourceView(o) {
+    const select = (labels,expr) => !expr || expr.split(',').every(term=>{
+      const m=term.match(/^([^!=]+)(!=|==|=)(.*)$/);
+      if (!m) return term.startsWith('!') ? !(term.slice(1) in labels) : term in labels;
+      return m[2]==='!=' ? labels[m[1]]!==m[3] : labels[m[1]]===m[3];
+    });
+    return rule('(get|describe) '+o.aliases+'(?=[ /]|$)(.*)',(s,m)=>{
+      const raw=m[2].trim().replace(/ (?:-n|--namespace)[ =]payments$/,'');
+      const fmt=raw.match(/(?:^|\s)(?:-o\s*=?\s*|--output[ =])(jsonpath=(?:'[^']*'|"[^"]*"|.+)|json|yaml|wide|name)(?=\s|$)/);
+      const rest=fmt ? raw.slice(0,fmt.index)+' '+raw.slice(fmt.index+fmt[0].length) : raw;
+      const args=words(rest), names=[], labels=[], selectors=[];
+      for(let i=0;i<args.length;i++){
+        const a=args[i];
+        if(['-n','--namespace','--sort-by'].includes(a)){i++;continue;}
+        if(a==='-l'||a==='--selector'){selectors.push(args[++i]);continue;}
+        if(a==='-L'||a==='--label-columns'){labels.push(...(args[++i]||'').split(','));continue;}
+        if(/^(?:-l|--selector)=/.test(a)){selectors.push(a.split('=').slice(1).join('='));continue;}
+        if(a.startsWith('-L=')){labels.push(...a.slice(3).split(','));continue;}
+        if(!a.startsWith('-'))names.push(a.replace(/^\//,''));
+      }
+      const mode=fmt?.[1] || '';
+      const redirect=o.unavailable?.(s.cluster,m[1],mode);
+      if(redirect)return redirect;
+      const docs=o.objects(s.cluster).filter(d=>(!names.length || names.includes(d.metadata.name)) && select(d.metadata.labels || {},selectors.join(',')));
+      if(!docs.length && names.length)return notFound(o.resource,names[0]);
+      const apiDocs=docs.map(({age,...doc})=>doc);
+      const item=names.length===1?apiDocs[0]:{apiVersion:'v1',kind:'List',items:apiDocs};
+      let out;
+      if(['yaml','json'].includes(mode)||mode.startsWith('jsonpath='))out=objectOutput(item,mode);
+      else if(!docs.length)out=o.global?'No resources found':'No resources found in payments namespace.';
+      else if(m[1]==='describe'){
+        if(!o.describe)return 'Object ke fields dekhne ke liye kubectl get '+o.resource+' '+docs[0].metadata.name+' -o yaml chalao.';
+        out=docs.map(d=>o.describe(d,s.cluster)).join('\n\n');
+      }
+      else if(mode==='name')out=docs.map(d=>o.resource+'/'+d.metadata.name).join('\n');
+      else {
+        const wide=mode==='wide';
+        const header=[...o.columns(wide),...labels.map(k=>k.split('/').pop().toUpperCase())];
+        const rows=docs.map(d=>[...o.cells(d,wide,s.cluster),...labels.map(k=>d.metadata.labels?.[k] ?? '')]);
+        out=KG.oncall.tbl([header,...rows]);
+      }
+      if(o.observe && typeof out==='string')o.observe(s,out,{verb:m[1],mode,names,selectors});
+      return out;
+    });
+  }
+  const kindRe={DaemonSet:'(?:ds|daemonsets?(?:\\.apps)?)',Deployment:'(?:deploy|deployments?(?:\\.apps)?)',StatefulSet:'(?:sts|statefulsets?(?:\\.apps)?)'};
+  function controllerView(c) {
+    const name=c.kind, isDS=name==='DaemonSet', isSTS=name==='StatefulSet';
+    const columns=wide=>isDS?['NAME','DESIRED','CURRENT','READY','UP-TO-DATE','AVAILABLE','NODE SELECTOR','AGE',...(wide?['CONTAINERS','IMAGES','SELECTOR']:[])]:
+      ['NAME','READY',...(isSTS?[]:['UP-TO-DATE','AVAILABLE']),'AGE',...(wide?['CONTAINERS','IMAGES',...(isSTS?[]:['SELECTOR'])]:[])];
+    return resourceView({aliases:kindRe[name],resource:name.toLowerCase()+'s.apps',columns,
+      objects:k=>k.deleted?[]:[{...k.manifest,status:c.status(k)}],observe:c.observe,describe:c.describe,
+      cells:(d,wide,k)=>{
+        const st=d.status,ps=podSpec(d),ct=ps.containers;
+        const selector=Object.entries(ps.nodeSelector||{}).map(([k,v])=>k+'='+v).join(',')||'<none>';
+        return [d.metadata.name,...(isDS?[st.desiredNumberScheduled,st.currentNumberScheduled,st.numberReady,st.updatedNumberScheduled,st.numberAvailable,selector]:
+          [(st.readyReplicas||0)+'/'+(d.spec.replicas??1),...(isSTS?[]:[st.updatedReplicas||0,st.availableReplicas||0])]),c.age(k),
+          ...(wide?[ct.map(x=>x.name).join(','),ct.map(x=>x.image).join(','),...(isSTS?[]:['app='+d.metadata.name])]:[])];
+      }});
+  }
+  function nodeInventory(age) {
+    return ['gurukul-control-plane','gurukul-worker','gurukul-worker2'].map((name,i)=>({apiVersion:'v1',kind:'Node',
+      metadata:{name,labels:{'kubernetes.io/hostname':name,...(i?{'gurukul/zone':i===1?'zone-a':'zone-b'}:{'node-role.kubernetes.io/control-plane':''}),...(i===2?{disktype:'ssd'}:{})}},
+      spec:i?{}:{taints:[{key:'node-role.kubernetes.io/control-plane',effect:'NoSchedule'}]},age}));
+  }
+  function nodeView(observe) {
+    return resourceView({aliases:'(?:nodes?|no)',resource:'nodes',global:true,unavailable:(c,verb,mode)=>mode==='wide'?'Worker ki zone aur role ke liye kubectl get nodes -L gurukul/zone chalao.':'',objects:c=>c.nodes,columns:w=>['NAME','STATUS','ROLES','AGE','VERSION',...(w?['INTERNAL-IP']:[])],
+      cells:(d,w)=>[d.metadata.name,'Ready',d.spec.taints?'control-plane':'<none>',d.age,'v1.37.0',...(w?[nodeIPs[d.metadata.name]]:[])],observe});
+  }
+  function eligibleNodes(c) {
+    const p=podSpec(c.manifest);
+    return c.nodes.filter(n=>{
+      const l=n.metadata.labels;
+      if(Object.entries(p.nodeSelector||{}).some(([k,v])=>l[k]!==v))return false;
+      if(p.nodeName && p.nodeName!==n.metadata.name)return false;
+      if((n.spec.taints||[]).some(t=>!(p.tolerations||[]).some(v=>(!v.effect||v.effect===t.effect) &&
+        (v.operator==='Exists'?(!v.key||v.key===t.key):v.key===t.key && (v.value||'')===(t.value||'')))))return false;
+      const req=p.affinity?.nodeAffinity?.requiredDuringSchedulingIgnoredDuringExecution;
+      const match=(e,fields)=>{const v=fields[e.key];switch(e.operator){
+        case 'Exists':return v!=null;case 'DoesNotExist':return v==null;
+        case 'In':return e.values?.includes(v);case 'NotIn':return !e.values?.includes(v);
+        case 'Gt':return v!=null && +v>+e.values?.[0];case 'Lt':return v!=null && +v<+e.values?.[0];default:return false;}};
+      return !req || req.nodeSelectorTerms?.some(t=>((t.matchExpressions?.length||0)+(t.matchFields?.length||0)>0) &&
+        (t.matchExpressions||[]).every(e=>match(e,l)) && (t.matchFields||[]).every(e=>match(e,{'metadata.name':n.metadata.name})));
+    });
+  }
+  function workloadPods(specFor,optionsFor,observe,unavailable) {
+    const row=(c,d)=>c.pods.find(p=>p.name===d.metadata.name);
+    return resourceView({aliases:'(?:pods?|po)',resource:'pods',unavailable,
+      objects:c=>c.pods.map(p=>({apiVersion:'v1',kind:'Pod',metadata:{name:p.name,namespace:'payments',labels:p.labels},
+        spec:{...specFor(c,p),...(p.node && p.node!=='<none>'?{nodeName:p.node}:{})},status:{phase:p.status==='ContainerCreating'?'Pending':p.status,
+          ...(p.ip && p.ip!=='<none>'?{podIP:p.ip}:{}),conditions:[{type:'Ready',status:p.ready==='1/1'?'True':'False'}]}})),
+      columns:w=>['NAME','READY','STATUS','RESTARTS','AGE',...(w?['IP','NODE','NOMINATED NODE','READINESS GATES']:[])],
+      cells:(d,w,c)=>{const p=row(c,d);return [p.name,p.ready,p.status,p.restarts,p.age,...(w?[p.ip||'<none>',p.node||'<none>','<none>','<none>']:[])];},
+      describe:(d,c)=>describePod(row(c,d),d.spec,optionsFor(c,row(c,d))),observe});
+  }
+  function eventView(events,observe,unavailable) {
+    return rule('(?:get (?:events?|ev)|events)(?: (.*))?',(s,m)=>{
+      const opts=m[1]||'', filter=opts.match(/--field-selector[ =](\S+)/)?.[1];
+      const redirect=unavailable?.(s.cluster,filter);
+      if(redirect)return redirect;
+      const rows=events(s.cluster).filter(r=>(filter||'').split(',').every(term=>{
+        if(!term)return true;
+        const [k,v]=term.split('=');return ({reason:r[2],type:r[1],'involvedObject.name':r[3].split('/')[1],'involvedObject.kind':r[3].split('/')[0]})[k]?.toLowerCase()===v?.toLowerCase();
+      }));
+      const mode=opts.match(/(?:^| )-o[ =](jsonpath=.+|json|yaml)(?:$| )/)?.[1];
+      const kinds={pod:'Pod',replicaset:'ReplicaSet',deployment:'Deployment',statefulset:'StatefulSet',persistentvolumeclaim:'PersistentVolumeClaim',daemonset:'DaemonSet'};
+      const items=rows.map(([,type,reason,object,message])=>{
+        const [kind,name]=object.split('/');
+        return {apiVersion:'v1',kind:'Event',metadata:{namespace:'payments'},involvedObject:{kind:kinds[kind],name,namespace:'payments'},type,reason,message};
+      });
+      const out=mode?objectOutput({apiVersion:'v1',kind:'List',items},mode):
+        rows.length?KG.oncall.tbl([['LAST SEEN','TYPE','REASON','OBJECT','MESSAGE'],...rows]):'No resources found in payments namespace.';
+      if(observe)observe(s,out);return out;
+    });
+  }
+  // Kind v1.37 batch 3. A partitioned rollout may succeed with old Ready replicas.
+  function rolloutView(kind,name,result) {
+    return rule('rollout status '+kind+'[ /]'+name+'(?: (?:--watch(?:=false|=true)?|--timeout[ =][\\w.]+))*',(s,m)=>{
+      const c=s.cluster;
+      if(c.deleted)return notFound(c.manifest.kind.toLowerCase()+'s.apps',name);
+      const {lines,blocked,progress}=result(c);
+      if(!blocked){
+        const first=progress && c.fixedAt!=null && c.lastRollout!==c.fixedAt;
+        c.lastRollout=c.fixedAt;
+        return first?progress+'\n'+lines:lines;
+      }
+      if(m[0].includes('--timeout'))return bad(lines+'\nerror: timed out waiting for the condition');
+      return lines;
+    });
+  }
+
+
+  // Controller headers and claim events follow the full kind v1.37 batch-3 descriptions.
+  function describeController(doc,status,events) {
+    const ps=podSpec(doc), name=doc.metadata.name;
+    const sel=Object.entries(ps.nodeSelector||{}).map(([k,v])=>k+'='+v).join(',') || '<none>';
+    const template=describeDeploy(doc).split('Pod Template:\n')[1].split('\nConditions:')[0];
+    if (doc.kind==='DaemonSet') {
+      const n=status.desiredNumberScheduled;
+      const head=`Name:           ${name}
+Namespace:      payments
+Selector:       app=${name}
+Node-Selector:  ${sel}
+Labels:         <none>
+Annotations:    deprecated.daemonset.template.generation: 1
+Desired Number of Nodes Scheduled: 0
+Current Number of Nodes Scheduled: 0
+Number of Nodes Scheduled with Up-to-date Pods: 0
+Number of Nodes Scheduled with Available Pods: 0
+Number of Nodes Misscheduled: 0
+Pods Status:  0 Running / 0 Waiting / 0 Succeeded / 0 Failed`
+        .replace(/(Number of Nodes Scheduled: |Nodes Scheduled with Available Pods: )0/g,'$1'+n)
+        .replace('Up-to-date Pods: 0','Up-to-date Pods: '+status.updatedNumberScheduled)
+        .replace('0 Running',status.numberReady+' Running');
+      return head+'\nPod Template:\n'+template+'\n'+(events || 'Events:            <none>');
+    }
+    const n=doc.spec.replicas??1;
+    const head=`Name:                   ${name}
+Namespace:              payments
+CreationTimestamp:      Fri, 04 Dec 2026 16:55:43 +0000
+Selector:               app=${name}
+Labels:                 <none>
+Annotations:            <none>
+Service Name:           ${doc.spec.serviceName}
+Pod Management Policy:  OrderedReady
+Replicas:               2 desired | 2 total
+Update Strategy:        RollingUpdate
+  Partition:            1
+  MaxUnavailable:       1
+Persistent Volume Claim Retention Policy:
+  WhenDeleted:  Retain
+  WhenScaled:   Retain
+Pods Status:    2 Running / 0 Waiting / 0 Succeeded / 0 Failed`.replace('2 desired | 2 total',n+' desired | '+n+' total').replace('2 Running',n+' Running')
+      .replace('Partition:            1','Partition:            '+(doc.spec.updateStrategy?.rollingUpdate?.partition??0));
+    return head+'\nPod Template:\n'+template+'\n'+`Volume Claims:     <none>
+Events:
+  Type    Reason            Age               From                    Message
+  ----    ------            ----              ----                    -------
+  Normal  SuccessfulCreate  36s               statefulset-controller  Create Pod ledger-0 in StatefulSet ledger successful
+  Normal  SuccessfulDelete  34s               statefulset-controller  Delete Pod ledger-1 in StatefulSet ledger successful
+  Normal  SuccessfulCreate  1s (x2 over 36s)  statefulset-controller  Create Pod ledger-1 in StatefulSet ledger successful`;
+  }
+  function describeClaim(phase,user,node) {
+    const bound=phase==='Bound';
+    const text=bound?`Name:          spool
+Namespace:     payments
+StorageClass:  standard
+Status:        Bound
+Volume:        pvc-188f01d2-de66-417e-a16f-df12e32e9e18
+Labels:        <none>
+Annotations:   pv.kubernetes.io/bind-completed: yes
+               pv.kubernetes.io/bound-by-controller: yes
+               volume.beta.kubernetes.io/storage-provisioner: rancher.io/local-path
+               volume.kubernetes.io/selected-node: gurukul-worker2
+               volume.kubernetes.io/storage-provisioner: rancher.io/local-path
+Finalizers:    [kubernetes.io/pvc-protection]
+Capacity:      32Mi
+Access Modes:  RWO
+VolumeMode:    Filesystem
+Used By:       ledger-758f9958f7-ww2lv
+Conditions:
+  Type     Status  LastProbeTime                     LastTransitionTime                Reason        Message
+  ----     ------  -----------------                 ------------------                ------        -------
+  Unused   False   Mon, 01 Jan 0001 00:00:00 +0000   Fri, 04 Dec 2026 16:54:52 +0000   PodUsingPVC   A pod is currently referencing this PVC
+Events:
+  Type    Reason                 Age                From                                                                                                Message
+  ----    ------                 ----               ----                                                                                                -------
+  Normal  WaitForFirstConsumer   18s (x2 over 26s)  persistentvolume-controller                                                                         waiting for first consumer to be created before binding
+  Normal  Provisioning           5s                 rancher.io/local-path_local-path-provisioner-75f7fc7dc5-g94xl_910d2bb5-cb1e-4d05-a14d-1a86a6162ba5  External provisioner is provisioning volume for claim "payments/spool"
+  Normal  ExternalProvisioning   3s (x3 over 5s)    persistentvolume-controller                                                                         Waiting for a volume to be created either by the external provisioner 'rancher.io/local-path' or manually by the system administrator. If volume creation is delayed, please verify that the provisioner is running and correctly registered.
+  Normal  ProvisioningSucceeded  2s                 rancher.io/local-path_local-path-provisioner-75f7fc7dc5-g94xl_910d2bb5-cb1e-4d05-a14d-1a86a6162ba5  Successfully provisioned volume pvc-188f01d2-de66-417e-a16f-df12e32e9e18`:`Name:          spool
+Namespace:     payments
+StorageClass:  standard
+Status:        Pending
+Volume:\x20\x20\x20\x20\x20\x20\x20\x20
+Labels:        <none>
+Annotations:   <none>
+Finalizers:    [kubernetes.io/pvc-protection]
+Capacity:\x20\x20\x20\x20\x20\x20
+Access Modes:\x20\x20
+VolumeMode:    Filesystem
+Used By:       ledger-68d6c75c89-k8ljb
+Events:
+  Type    Reason                Age               From                         Message
+  ----    ------                ----              ----                         -------
+  Normal  WaitForFirstConsumer  2s (x4 over 45s)  persistentvolume-controller  waiting for first consumer to be created before binding`;
+    return text.replace('selected-node: gurukul-worker2','selected-node: '+node).replace(/Used By:       [^\n]+/,'Used By:       '+(user||'<none>')).replace('Status:        Pending','Status:        '+phase);
+  }
+
+  // Captured column order for the 32Mi local-path claim, ReplicaSets and ControllerRevisions.
+  function pvcView(objects,phase,age,describe,observe) {
+    return resourceView({aliases:'(?:pvc|persistentvolumeclaims?)',resource:'persistentvolumeclaims',objects,describe,observe,
+      columns:()=>['NAME','STATUS','VOLUME','CAPACITY','ACCESS MODES','STORAGECLASS','VOLUMEATTRIBUTESCLASS','AGE'],
+      cells:(d,w,c)=>[d.metadata.name,phase(c),d.spec.volumeName||'',d.status.capacity?.storage||'',d.spec.volumeName?'RWO':'',d.spec.storageClassName,'<unset>',age(c)]});
+  }
+  function replicaSetView(objects,observe) {
+    return resourceView({aliases:'(?:rs|replicasets?(?:\\.apps)?)',resource:'replicasets.apps',objects,observe,
+      columns:()=>['NAME','DESIRED','CURRENT','READY','AGE'],cells:d=>[d.metadata.name,d.spec.replicas,d.status.replicas,d.status.readyReplicas,d.age]});
+  }
+  function revisionView(objects) {
+    return resourceView({aliases:'controllerrevisions?(?:\\.apps)?',resource:'controllerrevisions.apps',objects,
+      columns:()=>['NAME','CONTROLLER','REVISION','AGE'],cells:d=>[d.metadata.name,'statefulset.apps/'+d.metadata.ownerReferences[0].name,d.revision,d.age]});
+  }
+
+  // Patch, edit, set and scale reconcile the same live controller template.
+  function controllerMission(o) {
+    const doc=KG.yaml.parse(o.source), name=doc.metadata.name, kind=kindRe[doc.kind], resource=doc.kind.toLowerCase()+'.apps';
+    const cluster={nodes:nodeInventory(o.nodeAge || '27h'),...o.cluster,manifest:doc};
+    const sync=(c,verb)=>{o.sync(c,verb);if(c.deleted)c.pods=[];};
+    sync(cluster,'initial');
+    function read(s){return s.cluster.deleted?notFound(doc.kind.toLowerCase()+'s.apps',name):null;}
+    return mission({...o,resource,cluster,manageDeletion:true,onInstall:(s)=>sync(s.cluster,'apply'),
+      reads:[controllerView({kind:doc.kind,status:o.status,age:o.age,describe:o.describe,observe:o.controllerEvidence}),
+        nodeView(o.nodeEvidence),workloadPods(o.specFor || ((c)=>podSpec(c.manifest)),o.podOptions || (()=>({})),o.podEvidence,o.podUnavailable),
+        ...o.reads],
+      writes:install=>{
+        const update=(s,mutate,verb)=>{if(read(s))return read(s);const d=KG.cloneCluster(s.cluster.manifest);mutate(d);return install(s,d,verb);};
+        const writes=resourceChanges(kind,name,install).map(r=>({...r,out:(s,m)=>read(s)||r.out(s,m)}));
+        return [...writes,
+          ...(doc.kind==='DaemonSet'?[]:[rule('scale '+kind+'[ /]'+name+' --replicas[ =](\\d+)',(s,m)=>update(s,d=>{d.spec.replicas=Number(m[1]);},'scaled'))]),
+          rule('set resources '+kind+'[ /]'+name+' (.+)',(s,m)=>{
+            const flags=words(m[1]), groups={};
+            for(let i=0;i<flags.length;i++){
+              const opt=flags[i].match(/^--(requests|limits)(?:=(.*))?$/);
+              if(!opt)return bad('error: unknown flag: '+flags[i]);
+              const pairs=(opt[2]??flags[++i]??'').split(',');
+              for(const pair of pairs){
+                const [key,value]=pair.split('=');
+                if(!key || value==null || Number.isNaN(qty(value)))return bad(qtyError(doc.kind));
+                (groups[opt[1]] ||= {})[key]=value;
+              }
+            }
+            return update(s,d=>{for(const ctr of podSpec(d).containers){
+              ctr.resources ||= {};
+              for(const [k,v] of Object.entries(groups))ctr.resources[k]={...ctr.resources[k],...v};
+            }},'resource requirements updated');
+          }),
+          rule('set env '+kind+'[ /]'+name+' ([A-Za-z_][A-Za-z_0-9]*)=(\\S+)',(s,m)=>update(s,d=>{
+            const ctr=podSpec(d).containers[0];ctr.env=(ctr.env||[]).filter(e=>e.name!==m[1]);ctr.env.push({name:m[1],value:m[2]});
+          },'env updated')),
+          rule('rollout restart '+kind+'[ /]'+name,s=>{
+            if(read(s))return read(s);changed(s);sync(s.cluster,'restart');return resource+'/'+name+' restarted';
+          }),
+          rule('delete '+kind+'[ /]'+name,s=>{if(read(s))return read(s);s.cluster.deleted=true;sync(s.cluster,'delete');changed(s);
+            return resource+' "'+name+'" deleted from payments namespace';}),
+          ...(o.writes?o.writes(install,sync):[])];
+      }});
+  }
+
   function question(q, choices, answer, explain) {
     if (Array.isArray(explain)) {
       // Quiz ke feedback mein har choice aur uski wajah saath dikhao.
@@ -760,13 +1098,14 @@
         { type: 'quiz', title: '🧠 Naya case', questions: info.transfer }],
       interview: { questions: info.interview },
       cards: info.cards.map(([front, back]) => ({ front, back })),
-      homework: '<pre>cd real-labs/' + info.dir + '\nkubectl apply -f setup.yaml</pre><p>' + info.practice + '</p>',
+      homework: '<pre>cd real-labs/' + info.dir + '\n' + (info.start || 'kubectl apply -f setup.yaml') + '</pre><p>' + info.practice + '</p>',
     };
   }
 
   KG.incidentKit = {
     bad, notFound, execId, missingTool, NS, words, edit, pod, deployment, service, target, podSuffix,
     record, seen, after, changed, rule, remote, getYAML, format, podSpec, main, binary, size, qty,
-    objectRead, sliceReads, podReads, resourceChanges, tabwrite, describeTable, describePod, describeDeploy, probeText, dfOut, busyboxDf, validateDoc, storedManifest, mission, patchRule, tailOf, withHits, http, pyErrorPage, question, level,
+    controllerMission, pvcView, replicaSetView, revisionView, resourceView, controllerView, nodeInventory, nodeView, eligibleNodes, workloadPods, eventView, rolloutView, kindRe, describeController, describeClaim,
+    objectRead, sliceReads, podReads, resourceChanges, tabwrite, describeTable, describePod, describeDeploy, probeText, dfOut, busyboxDf, validateDoc, storedManifest, mission, patchRule, tailOf, withHits, http, nginxError, nginxWelcome, pyErrorPage, question, level,
   };
 })();

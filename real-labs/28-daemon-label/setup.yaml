@@ -1,0 +1,104 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab28
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: receiver
+  namespace: lab28
+data:
+  server.py: |
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from pathlib import Path
+    from time import time
+
+    class Ledger(BaseHTTPRequestHandler):
+        def do_GET(self):
+            parts = self.path.strip('/').split('/')
+            if len(parts) == 3 and parts[0] == 'beat' and parts[1] in ('gurukul-worker','gurukul-worker2','gurukul-control-plane'):
+                Path('/tmp/' + parts[1]).write_text(parts[2] + ' ' + str(int(time())))
+                self.send_response(200)
+            else:
+                self.send_response(404)
+            self.end_headers()
+
+    HTTPServer(('',8080), Ledger).serve_forever()
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ledger
+  namespace: lab28
+spec:
+  selector:
+    app: ledger
+  ports:
+  - port: 8080
+    targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ledger
+  namespace: lab28
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ledger
+  template:
+    metadata:
+      labels:
+        app: ledger
+    spec:
+      containers:
+      - name: ledger
+        image: python:3.12-alpine
+        command:
+        - python
+        - /app/server.py
+        volumeMounts:
+        - name: app
+          mountPath: /app
+        readinessProbe:
+          tcpSocket:
+            port: 8080
+      volumes:
+      - name: app
+        configMap:
+          name: receiver
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: notify
+  namespace: lab28
+spec:
+  selector:
+    matchLabels:
+      app: notify
+  template:
+    metadata:
+      labels:
+        app: notify
+    spec:
+      containers:
+      - name: notify
+        image: busybox:1.36
+        command:
+        - sh
+        - -c
+        - while true; do wget -qO /dev/null -T 2 "http://ledger:8080/beat/$NODE/$UID_VALUE"; sleep 2; done
+        env:
+        - name: NODE
+          valueFrom:
+            fieldRef:
+              fieldPath: spec.nodeName
+        - name: UID_VALUE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.uid
+      nodeSelector:
+        chaipay.io/pool: legacy

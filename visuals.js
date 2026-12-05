@@ -1766,3 +1766,55 @@ VISUALS['inc-probe-redirect'] = {
     ],
   },
 };
+VISUALS['inc-daemon-label'] = {
+  t: 'Dono agents bina alert gayab', scene: {
+    nodes: [
+      { id: 'n0', col: 0, row: 0, icon: '💓', label: 'Workers' },
+      { id: 'n1', col: 1, row: 0, icon: '📦', label: 'Notify agents' },
+      { id: 'n2', col: 2, row: 0, icon: '📍', label: 'Ledger receiver' },
+    ],
+    steps: [
+      { from: 'n0', to: 'n1', label: 'Worker list', say: 'Dono workers ko agent chahiye.', tone: 'good' },
+      { from: 'n1', to: 'n2', label: 'Heartbeat band', say: 'Receiver ko kisi worker ka message nahi milta.', tone: 'bad' },
+    ],
+  },
+};
+VISUALS['inc-pvc-nodename'] = {
+  t: 'Node mila, phir bhi disk Pending', scene: {
+    nodes: [
+      { id: 'n0', col: 0, row: 0, icon: '💽', label: 'Ledger Pod' },
+      { id: 'n1', col: 1, row: 0, icon: '📦', label: 'Spool PVC' },
+      { id: 'n2', col: 2, row: 0, icon: '📍', label: 'SSD worker' },
+    ],
+    steps: [
+      { from: 'n0', to: 'n1', label: 'Spool', say: 'Pod ki NODE column mein worker2 hai.', tone: 'good' },
+      { from: 'n1', to: 'n2', label: 'Pending', say: 'Claim Pending hai. Ledger ki file nahi khulti.', tone: 'bad' },
+    ],
+  },
+};
+VISUALS['inc-hostport-surge'] = {
+  t: 'Naya Pod kis port par aaye?', scene: {
+    nodes: [
+      { id: 'n0', col: 0, row: 0, icon: '🚧', label: 'Purani release' },
+      { id: 'n1', col: 1, row: 0, icon: '📦', label: 'Naya Pod' },
+      { id: 'n2', col: 2, row: 0, icon: '📍', label: 'Node client' },
+    ],
+    steps: [
+      { from: 'n0', to: 'n1', label: 'Rollout', say: 'Do purane notify Pods Ready hain.', tone: 'good' },
+      { from: 'n1', to: 'n2', label: 'Purani release', say: 'Naya Pod Pending hai. Client ko v1 milti hai.', tone: 'bad' },
+    ],
+  },
+};
+VISUALS['inc-sts-partition'] = {
+  t: 'Canary badli, ledger aadha purana', scene: {
+    nodes: [
+      { id: 'n0', col: 0, row: 0, icon: '🧾', label: 'Finance' },
+      { id: 'n1', col: 1, row: 0, icon: '📦', label: 'ledger-0' },
+      { id: 'n2', col: 1, row: 1, icon: '📍', label: 'ledger-1' },
+    ],
+    steps: [
+      { from: 'n0', to: 'n1', label: 'Pehla URL', say: 'Finance ko pehle URL par v1 milta hai.', tone: 'good' },
+      { from: 'n0', to: 'n2', label: 'Doosra URL', say: 'Doosra URL v2 deta hai. Dono Pods Ready hain.', tone: 'bad' },
+    ],
+  },
+};

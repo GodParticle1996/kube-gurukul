@@ -3,9 +3,11 @@
 **Simulator mein seekha, ab asli cluster par karo.** Har lab ek *toota hua* production scenario hai:
 tum diagnose karte ho, fix karte ho, aur `./verify.sh` batata hai ki sach mein theek hua — ❌ par **hint** milta hai, jawab nahi.
 
-> ✅ **Saare 27 labs** ek asli 3-node **kind** cluster par chala ke test kiye gaye hain — broken state, beech ke fixes,
-> solution, aur `verify.sh` (fix se pehle ❌, baad mein ✅). Labs 20–23 (🚨 Prod Incidents) ka test: **2026-12-03**, labs 24–27: **2026-12-04** (har doosra sahi fix aur lubhaane wale galat fix bhi). Labs 01–19 ka aakhri poora test: **2026-11-24** — kind v0.33.0,
+> ✅ **31 mein se pehle 27 labs** ek asli 3-node **kind** cluster par chala ke test kiye gaye hain — broken state, beech ke fixes,
+> solution, aur `verify.sh` (fix se pehle ❌, baad mein ✅). Labs 20–23 (🚨 Prod Incidents) ka test: **2026-12-03**, labs 24–31: **2026-12-04** (har doosra sahi fix aur lubhaane wale galat fix bhi). Labs 01–19 ka aakhri poora test: **2026-11-24** — kind v0.33.0,
 > Kubernetes v1.37.0, kubectl v1.37.2, Helm v4.3.2, Docker 29.1.3. (Lab 01–15 pehle Kubernetes v1.32 par bhi chale the.)
+
+Labs 28–31 ka kind test abhi baaki hai.
 
 ## ⚡ Setup (ek baar, ~3 min)
 
@@ -68,6 +70,10 @@ kubectl label node minikube-m03 gurukul/zone=zone-b disktype=ssd
 | 25 | [Node agent ko DNS kyun bhoola?](25-hostnet-dns/) | Host network aur DNS | Kaunsa resolver agent ka naam dhoondta hai? |
 | 26 | [Doosre worker se payment band](26-svc-local/) | Service aur local endpoints | Caller ke worker par endpoint hai? |
 | 27 | [Login redirect ne probe ko behkaya](27-probe-redirect/) | Redirect aur readiness | Ready canary 503 kyun de rahi hai? |
+| 28 | [Dono agents bina alert gayab](28-daemon-label/) | Heartbeat coverage | Dono workers se notify ki heartbeat aa rahi hai? |
+| 29 | [Node mila, phir bhi disk Pending](29-pvc-nodename/) | PVC aur Pod placement | Worker milne ke baad bhi ledger ki file kyun nahi khul rahi? |
+| 30 | [Naya Pod kis port par aaye?](30-hostport-surge/) | HostPort aur rollout capacity | Notify v2 ka Pod chalne ke liye kis cheez ka intezaar kar raha hai? |
+| 31 | [Canary badli, ledger aadha purana](31-sts-partition/) | Ordinal aur revision | Ready Pods ke apne URLs kaunsa format dete hain? |
 
 **Suggested order:** 01 → 02 → 03 → 04 → 05 (troubleshooting ki neev) · phir jo production mein chahiye.
 Lab 16–19 app ke **🛠️ Day-2 Ops** aur **🛡️ Security** tracks ke saath chalte hain — pehle woh level khelo, phir lab.

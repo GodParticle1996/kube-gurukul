@@ -1,0 +1,51 @@
+{
+  "inc-daemon-label|t0": [
+    "kubectl get ds notify",
+    "kubectl get pods -l app=notify -o wide",
+    "kubectl describe ds notify",
+    "kubectl get nodes -L gurukul/zone",
+    "kubectl get nodes -l chaipay.io/pool=legacy",
+    "kubectl patch ds/notify --type=merge -p='{\"spec\":{\"template\":{\"spec\":{\"nodeSelector\":null,\"affinity\":{\"nodeAffinity\":{\"requiredDuringSchedulingIgnoredDuringExecution\":{\"nodeSelectorTerms\":[{\"matchExpressions\":[{\"key\":\"gurukul/zone\",\"operator\":\"Exists\"}]}]}}}}}}}'",
+    "kubectl get ds notify",
+    "kubectl patch ds/notify --type=merge -p='{\"spec\":{\"template\":{\"spec\":{\"affinity\":null}}}}'",
+    "kubectl get ds notify",
+    "kubectl rollout status ds/notify --timeout=120s",
+    "kubectl get pods -l app=notify -o wide"
+  ],
+  "inc-pvc-nodename|t0": [
+    "kubectl get pods -o wide",
+    "kubectl get pvc",
+    "kubectl describe pvc spool",
+    "kubectl describe pods -l app=ledger",
+    "kubectl get nodes -L disktype",
+    "kubectl get events --sort-by=.lastTimestamp",
+    "kubectl patch deploy/ledger --type=merge -p='{\"spec\":{\"template\":{\"spec\":{\"nodeName\":null,\"affinity\":{\"nodeAffinity\":{\"requiredDuringSchedulingIgnoredDuringExecution\":{\"nodeSelectorTerms\":[{\"matchExpressions\":[{\"key\":\"disktype\",\"operator\":\"In\",\"values\":[\"ssd\"]}]}]}}}}}}}'",
+    "kubectl get pvc spool -o jsonpath='{.metadata.annotations.volume\\.kubernetes\\.io/selected-node}'",
+    "kubectl exec deploy/ledger -- cat /spool/marker"
+  ],
+  "inc-hostport-surge|t0": [
+    "kubectl get deploy notify -o wide",
+    "kubectl get rs",
+    "kubectl get deploy notify -o jsonpath='{.status.updatedReplicas}/{.status.availableReplicas}'",
+    "kubectl get events --field-selector reason=FailedScheduling",
+    "kubectl describe pod notify-84f8b9ff57-l2px5",
+    "kubectl rollout status deploy/notify --timeout=10s",
+    "kubectl patch deploy notify --type=merge -p='{\"spec\":{\"strategy\":{\"type\":\"Recreate\",\"rollingUpdate\":null}}}'",
+    "kubectl rollout status deployment/notify --timeout=120s",
+    "kubectl exec curl -- curl -s -o /dev/null -w '%{http_code}\\n' http://172.18.0.3:18081/",
+    "kubectl exec curl -- curl -s -o /dev/null -w '%{http_code}\\n' http://172.18.0.4:18081/"
+  ],
+  "inc-sts-partition|t0": [
+    "kubectl get sts ledger",
+    "kubectl get pods -l app=ledger -L controller-revision-hash",
+    "kubectl describe sts ledger",
+    "kubectl get controllerrevisions",
+    "kubectl rollout status sts/ledger",
+    "kubectl exec ledger-0 -- printenv FORMAT",
+    "kubectl exec ledger-1 -- printenv FORMAT",
+    "kubectl patch sts/ledger --type=json -p='[{\"op\":\"remove\",\"path\":\"/spec/updateStrategy/rollingUpdate/partition\"}]'",
+    "kubectl rollout status sts/ledger",
+    "kubectl exec ledger-0 -- wget -qO- http://ledger-1.ledger:8080/format",
+    "kubectl exec ledger-1 -- wget -qO- http://ledger-0.ledger:8080/format"
+  ]
+}

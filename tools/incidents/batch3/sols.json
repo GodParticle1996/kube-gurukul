@@ -1,0 +1,117 @@
+{
+  "inc-daemon-label|t0": [
+    "kubectl get ds notify",
+    "kubectl get pods -l app=notify -o wide",
+    "kubectl describe ds notify",
+    "kubectl get nodes -L gurukul/zone",
+    "kubectl get nodes -l chaipay.io/pool=legacy",
+    "kubectl patch ds/notify --type=merge -p='{\"spec\":{\"template\":{\"spec\":{\"tolerations\":[{\"operator\":\"Exists\"}]}}}}'",
+    "kubectl get ds notify",
+    "kubectl rollout restart ds/notify",
+    "kubectl get ds notify",
+    "kubectl label node gurukul-worker chaipay.io/pool=legacy",
+    "kubectl get ds notify",
+    "kubectl get pods -l app=notify -o wide",
+    "kubectl label node gurukul-worker chaipay.io/pool-",
+    "kubectl patch ds/notify --type=merge -p='{\"spec\":{\"template\":{\"spec\":{\"nodeSelector\":null}}}}'",
+    "kubectl get ds notify",
+    "kubectl get pods -l app=notify -o wide",
+    "kubectl patch ds/notify --type=merge -p='{\"spec\":{\"template\":{\"spec\":{\"nodeSelector\":{\"gurukul/zone\":\"zone-a\"},\"tolerations\":null}}}}'",
+    "kubectl get ds notify",
+    "kubectl get pods -l app=notify -o wide",
+    "kubectl patch ds/notify --type=merge -p='{\"spec\":{\"template\":{\"spec\":{\"nodeSelector\":null,\"affinity\":{\"nodeAffinity\":{\"requiredDuringSchedulingIgnoredDuringExecution\":{\"nodeSelectorTerms\":[{\"matchExpressions\":[{\"key\":\"gurukul/zone\",\"operator\":\"In\",\"values\":[\"zone-a\",\"zone-b\"]}]}]}}}}}}}'",
+    "kubectl rollout status ds/notify --timeout=120s",
+    "kubectl get pods -l app=notify -o wide"
+  ],
+  "inc-pvc-nodename|t0": [
+    "kubectl get pods -o wide",
+    "kubectl get pvc",
+    "kubectl describe pvc spool",
+    "kubectl describe pods -l app=ledger",
+    "kubectl get nodes -L disktype",
+    "kubectl get events --sort-by=.lastTimestamp",
+    "kubectl delete pod ledger-68d6c75c89-k8ljb",
+    "kubectl rollout restart deploy/ledger",
+    "kubectl scale deploy/ledger --replicas=0",
+    "kubectl scale deploy/ledger --replicas=1",
+    "kubectl get pvc spool",
+    "kubectl delete pvc spool --wait=false",
+    "kubectl get pvc spool",
+    "kubectl get pvc spool -o jsonpath='{.metadata.deletionTimestamp}{\" \"}{.metadata.finalizers}'",
+    "kubectl scale deploy/ledger --replicas=0",
+    "kubectl apply -f spool.yaml",
+    "kubectl scale deploy/ledger --replicas=1",
+    "kubectl patch deploy/ledger --type=merge -p='{\"spec\":{\"template\":{\"spec\":{\"nodeName\":null,\"nodeSelector\":{\"disktype\":\"ssd\"}}}}}'",
+    "kubectl describe pvc spool",
+    "kubectl exec deploy/ledger -- cat /spool/marker"
+  ],
+  "inc-hostport-surge|t0": [
+    "kubectl get deploy notify -o wide",
+    "kubectl get rs",
+    "kubectl get deploy notify -o jsonpath='{.status.updatedReplicas}/{.status.availableReplicas}'",
+    "kubectl get events --field-selector reason=FailedScheduling",
+    "kubectl describe pod notify-84f8b9ff57-l2px5",
+    "kubectl rollout status deploy/notify --timeout=10s",
+    "kubectl set resources deploy/notify --requests=cpu=20m",
+    "kubectl scale deploy notify --replicas=3",
+    "kubectl get pods -o wide",
+    "kubectl scale deploy notify --replicas=2",
+    "kubectl delete pod notify-84f8b9ff57-l2px5",
+    "kubectl get pods -o wide",
+    "kubectl patch deploy notify --type=merge -p='{\"spec\":{\"strategy\":{\"type\":\"Recreate\"}}}'",
+    {
+      "edit": "notify.yaml",
+      "change": [
+        [
+          "type: RollingUpdate",
+          "type: Recreate"
+        ]
+      ]
+    },
+    "kubectl apply -f notify.yaml",
+    "kubectl patch deploy notify --type=json -p='[{\"op\":\"remove\",\"path\":\"/spec/template/spec/containers/0/ports/0/hostPort\"}]'",
+    "kubectl exec curl -- curl -s -o /dev/null -w '%{http_code}\\n' http://172.18.0.3:18081/",
+    "kubectl exec curl -- curl -s -o /dev/null -w '%{http_code}\\n' http://172.18.0.4:18081/",
+    {
+      "edit": "notify.yaml",
+      "change": [
+        [
+          "type: Recreate",
+          "type: RollingUpdate"
+        ]
+      ]
+    },
+    {
+      "edit": "notify.yaml",
+      "change": [
+        [
+          "maxSurge: 1\n      maxUnavailable: 0",
+          "maxSurge: 0\n      maxUnavailable: 1"
+        ]
+      ]
+    },
+    "kubectl apply -f notify.yaml",
+    "kubectl exec curl -- curl -s -o /dev/null -w '%{http_code}\\n' http://172.18.0.3:18081/",
+    "kubectl exec curl -- curl -s -o /dev/null -w '%{http_code}\\n' http://172.18.0.4:18081/"
+  ],
+  "inc-sts-partition|t0": [
+    "kubectl get sts ledger",
+    "kubectl get pods -l app=ledger -L controller-revision-hash",
+    "kubectl describe sts ledger",
+    "kubectl get controllerrevisions",
+    "kubectl rollout status sts/ledger",
+    "kubectl exec ledger-0 -- printenv FORMAT",
+    "kubectl exec ledger-1 -- printenv FORMAT",
+    "kubectl delete pod ledger-0",
+    "kubectl exec ledger-0 -- printenv FORMAT",
+    "kubectl rollout restart sts/ledger",
+    "kubectl exec ledger-0 -- printenv FORMAT",
+    "kubectl scale sts ledger --replicas=3",
+    "kubectl exec ledger-2 -- printenv FORMAT",
+    "kubectl exec ledger-0 -- printenv FORMAT",
+    "kubectl scale sts ledger --replicas=2",
+    "kubectl patch sts ledger --type=merge -p='{\"spec\":{\"updateStrategy\":{\"rollingUpdate\":{\"partition\":0}}}}'",
+    "kubectl exec ledger-1 -- wget -qO- http://ledger-0.ledger:8080/format",
+    "kubectl exec ledger-0 -- wget -qO- http://ledger-1.ledger:8080/format"
+  ]
+}

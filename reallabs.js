@@ -100,6 +100,14 @@ kubectl delete ns lab14 lab14-legacy --ignore-not-found` },
     concept: 'Service aur local endpoints', decision: 'Caller ke worker par endpoint hai?', levels: ['inc-svc-local'], trees: [] },
   { id: '27-probe-redirect', num: '27', icon: '🚦', title: 'Login redirect ne probe ko behkaya', mins: 15,
     concept: 'Redirect aur readiness', decision: 'Ready canary 503 kyun de rahi hai?', levels: ['inc-probe-redirect'], trees: [] },
+  { id: '28-daemon-label', num: '28', icon: '💓', title: 'Dono agents bina alert gayab', mins: 12,
+    concept: 'Heartbeat coverage', decision: 'Dono workers se notify ki heartbeat aa rahi hai?', levels: ['inc-daemon-label'], trees: [] },
+  { id: '29-pvc-nodename', num: '29', icon: '💽', title: 'Node mila, phir bhi disk Pending', mins: 12,
+    concept: 'PVC aur Pod placement', decision: 'Worker milne ke baad bhi ledger ki file kyun nahi khul rahi?', levels: ['inc-pvc-nodename'], trees: [] },
+  { id: '30-hostport-surge', num: '30', icon: '🚧', title: 'Naya Pod kis port par aaye?', mins: 15,
+    concept: 'HostPort aur rollout capacity', decision: 'Notify v2 ka Pod chalne ke liye kis cheez ka intezaar kar raha hai?', levels: ['inc-hostport-surge'], trees: [], start: './start.sh' },
+  { id: '31-sts-partition', num: '31', icon: '🧾', title: 'Canary badli, ledger aadha purana', mins: 12,
+    concept: 'Ordinal aur revision', decision: 'Ready Pods ke apne URLs kaunsa format dete hain?', levels: ['inc-sts-partition'], trees: [], start: './start.sh' },
 ];
 
 KG.realLabsForLevel = levelId => KG.realLabs.filter(l => (l.levels || []).includes(levelId));
@@ -149,7 +157,7 @@ KG.realLabsForLevel = levelId => KG.realLabs.filter(l => (l.levels || []).includ
       <p>Simulator mein seekha, ab <b>kind</b> cluster par karo. Har lab ek toota hua production scenario hai —
       tum diagnose + fix karte ho, aur <code>./verify.sh</code> batata hai sach mein theek hua ya nahi
       (❌ par <b>hint</b>, jawab nahi). ${KG.realLabs.filter(l => !l.untested).length} labs asli 3-node kind cluster par test kiye gaye hain
-      (labs 01–19: 2026-11-24, labs 20–23: 2026-12-03, labs 24–27: 2026-12-04 — Kubernetes v1.37, Helm 4).${KG.realLabs.some(l => l.untested) ? ' <b>🧪 Naya</b> likhe labs jo abhi test nahi hue, unke card par yeh saaf likha hai.' : ''}</p>
+      (labs 01–19: 2026-11-24, labs 20–23: 2026-12-03, labs 24–31: 2026-12-04 — Kubernetes v1.37, Helm 4).${KG.realLabs.some(l => l.untested) ? ' <b>🧪 Naya</b> likhe labs jo abhi test nahi hue, unke card par yeh saaf likha hai.' : ''}</p>
       <div class="dd-how"><span>✅ ${done.length}/${KG.realLabs.length} labs ho gaye</span><span>⏱️ har lab 10–25 min</span><span>🧠 ek baar mein ek lab</span></div>`));
 
     wrap.appendChild(cmdBlock('⚡ Ek baar ka setup (Docker + kind + kubectl chahiye)', 'cd kube-gurukul/real-labs\n./setup.sh            # 3-node kind cluster + metrics-server\nkubectl get nodes'));

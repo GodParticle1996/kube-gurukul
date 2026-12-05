@@ -1,0 +1,49 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab33
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ledger
+  namespace: lab33
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: ledger}}
+  template:
+    metadata: {labels: {app: ledger}}
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+      - name: ledger
+        image: busybox:1.36
+        command: [sh, -c, 'mkdir -p /www && echo saved > /www/receipt && exec httpd -f -p 8080 -h /www']
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ledger
+  namespace: lab33
+spec: {selector: {app: ledger}, ports: [{port: 8080}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notify
+  namespace: lab33
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: notify}}
+  template:
+    metadata: {labels: {app: notify}}
+    spec:
+      terminationGracePeriodSeconds: 2
+      enableServiceLinks: false
+      containers:
+      - name: notify
+        image: busybox:1.36
+        env:
+        - {name: DEST_URL, value: 'http://$(LEDGER_HOST):8080/receipt'}
+        - {name: LEDGER_HOST, value: ledger}
+        command: [sh, -c, 'while true; do case "$DEST_URL" in *\$*) echo "invalid destination: literal variable in DEST_URL ($DEST_URL)";; *) if wget -qO- -T 3 "$DEST_URL" >/dev/null 2>&1; then echo "receipt sent to $DEST_URL"; else echo "send failed: $DEST_URL"; fi;; esac; sleep 5; done']

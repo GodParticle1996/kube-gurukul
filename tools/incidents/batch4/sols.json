@@ -60,5 +60,38 @@
     "kubectl get pods",
     "kubectl exec deploy/notify -- printenv DEST_URL",
     "kubectl logs deploy/notify --tail=2"
+  ],
+  "inc-config-watch|t0": [
+    "./wait-file.sh",
+    "kubectl exec deploy/pay-api -- cat /rates/fee",
+    "kubectl exec client -- curl -fsS http://pay-api/fee",
+    "kubectl exec deploy/pay-api -- ls -la /rates",
+    "kubectl logs deploy/pay-api --tail=5",
+    "kubectl rollout restart deploy/pay-api",
+    "kubectl exec client -- curl -fsS http://pay-api/fee",
+    "kubectl patch cm rates -p '{\"data\":{\"fee\":\"12\"}}'",
+    "./wait-file.sh",
+    "kubectl exec client -- curl -fsS http://pay-api/fee",
+    "kubectl set env deploy/pay-api RELOAD_MODE=poll-path",
+    "kubectl exec client -- curl -fsS http://pay-api/fee",
+    "kubectl patch cm rates -p '{\"data\":{\"fee\":\"13\"}}'",
+    "./wait-file.sh",
+    "kubectl logs deploy/pay-api",
+    "kubectl exec client -- curl -fsS http://pay-api/fee"
+  ],
+  "inc-nginx-stop|t0": [
+    "./rollout-test.sh",
+    "cat shutdown.log",
+    "kubectl get events --field-selector reason=Killing",
+    "kubectl exec deploy/pay-api -- cat /proc/1/comm",
+    "kubectl get deploy pay-api -o yaml",
+    "kubectl patch deploy pay-api --type=json -p='[{\"op\":\"replace\",\"path\":\"/spec/template/spec/terminationGracePeriodSeconds\",\"value\":60}]'",
+    "./rollout-test.sh",
+    "kubectl patch deploy pay-api --type=json -p='[{\"op\":\"replace\",\"path\":\"/spec/template/spec/terminationGracePeriodSeconds\",\"value\":30},{\"op\":\"replace\",\"path\":\"/spec/template/spec/containers/0/lifecycle/preStop/exec/command\",\"value\":[\"sh\",\"-c\",\"kill 1\"]}]'",
+    "./rollout-test.sh",
+    "kubectl patch deploy pay-api --type=json -p='[{\"op\":\"remove\",\"path\":\"/spec/template/spec/containers/0/lifecycle/preStop\"},{\"op\":\"replace\",\"path\":\"/spec/template/spec/terminationGracePeriodSeconds\",\"value\":5}]'",
+    "./rollout-test.sh",
+    "kubectl patch deploy pay-api --type=json -p='[{\"op\":\"replace\",\"path\":\"/spec/template/spec/terminationGracePeriodSeconds\",\"value\":30}]'",
+    "./rollout-test.sh"
   ]
 }

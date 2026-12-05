@@ -1,0 +1,39 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab32
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: notify-config
+  namespace: lab32
+data: {notify.conf: "gateway=sms.chaipay.example\nretries=3\n"}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notify
+  namespace: lab32
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: notify}}
+  template:
+    metadata: {labels: {app: notify}}
+    spec:
+      terminationGracePeriodSeconds: 2
+      initContainers:
+      - name: check-config
+        image: busybox:1.36
+        command: [sh, -c, 'grep -q "^gateway=" /config/notify.conf && echo "config ok: $(grep ^gateway= /config/notify.conf)" && touch /ready/config-ok']
+        resources: {requests: {memory: 48Gi}}
+        volumeMounts: [{name: config, mountPath: /config}, {name: ready, mountPath: /ready}]
+      containers:
+      - name: notify
+        image: busybox:1.36
+        command: [sh, -c, 'test -f /ready/config-ok || { echo "config not checked"; exit 1; }; echo "notify started"; exec sleep infinity']
+        resources: {requests: {memory: 32Mi}, limits: {memory: 64Mi}}
+        volumeMounts: [{name: ready, mountPath: /ready}]
+      volumes:
+      - {name: config, configMap: {name: notify-config}}
+      - {name: ready, emptyDir: {}}

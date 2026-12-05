@@ -400,7 +400,7 @@
     }
     function fetch(s, t, client, method = 'GET', ua = 'curl/8.11.1') {
       if (t.backendPort == null || t.https) return { code: 0 };
-      const r = o.serve(s.cluster, t.path, t.backendPort, client, t.via);
+      const r = o.serve(s.cluster, t.path, t.backendPort, client, t.via, method);
       if (o.onRequest) o.onRequest(s,r,t,client);
       if (r.code) logHit(s, t, r, method, ua, client);
       if (r.code >= 400 && kind === 'python' && !r.raw) return { ...r, body: pyErrorPage(r.code) };
@@ -408,10 +408,10 @@
     }
     function headerBlock(r, path) {
       const len = bodyBytes(r);
-      const date = 'Date: Thu, 03 Dec 2026 18:07:05 GMT\n';
+      const date = 'Date: ' + (r.date || 'Thu, 03 Dec 2026 18:07:05 GMT') + '\n';
       if (kind === 'python') {
         const srv = `Server: ${r.server || 'SimpleHTTP/0.6'} Python/3.12.16\n`;
-        if (r.headers) return `HTTP/1.0 ${r.code} ${reasons.python[r.code]}\n${srv}${date}${r.headers}`;
+        if (r.headers) return `HTTP/1.0 ${r.code} ${r.reason || reasons.python[r.code]}\n${srv}${date}${r.headers}`;
         return r.code < 400
           ? `HTTP/1.0 ${r.code} OK\n${srv}${date}Content-type: text/html\nContent-Length: ${len}\nLast-Modified: Thu, 03 Dec 2026 18:06:40 GMT\n`
           : `HTTP/1.0 ${r.code} File not found\n${srv}${date}Connection: close\nContent-Type: text/html;charset=utf-8\nContent-Length: ${len}\n`;
@@ -474,7 +474,7 @@
         return fail(22, `curl: (22) The requested URL returned error: ${r.code}`, write);
       const headers = head || flags.includes('i') || args.includes('--include');
       const output = opt('--output', 'o');
-      const body = r.body ? r.body + '\n' : '';
+      const body = !head && output == null && r.body ? r.body + '\n' : '';
       const shown = (output != null ? '' : (headers ? headerBlock(r, t.path) + '\n' : '') + (head ? '' : body)) + write;
       evidence(s, r, t, shown.trimEnd(), client);
       return (meter(bodyBytes(r)) + shown).trimEnd();

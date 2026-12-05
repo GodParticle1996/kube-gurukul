@@ -1,5 +1,5 @@
-/* 🚨 Prod Incidents — batch 4 (levels 13–16, real labs 32–35). Built by Claude, 2026-12-04.
-   Har output kind v1.37 par capture kiya (record: kube-codex-xp/jobs/incidents/out/kind-outputs-b4.md). */
+/* 🚨 Prod Incidents — levels 13–16, real labs 32–35.
+   Kind v1.37. Original transcripts in jobs/incidents/out/cap-b4, extra observations in out/kind-outputs-b4.md. */
 (function () {
   const { mission, level, question, edit, pod, rule, remote, record, seen, after, podSpec, qty, words, bad, notFound,
     describePod, describeDeploy, resourceChanges, objectRead, rsHash, podEvents, getEvents, eventsRule, podSuffix, tailOf, http } = KG.incidentKit;
@@ -466,6 +466,395 @@ spec:
     successText: 'Receipts ledger tak pahunch gayi.<br>Agli baar: jo variable doosre mein use ho, use list mein pehle rakho.',
   });
 
+  const watchSource = `apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pay-api
+  namespace: payments
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: pay-api}}
+  template:
+    metadata: {labels: {app: pay-api}}
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+      - name: pay-api
+        image: python:3.12-alpine
+        command: [python, -u, /app/app.py]
+        ports: [{containerPort: 8080}]
+        volumeMounts: [{name: rates, mountPath: /rates}, {name: app, mountPath: /app}]
+      volumes:
+      - {name: rates, configMap: {name: rates}}
+      - {name: app, configMap: {name: pay-api-code}}
+`;
+
+  const stopSource = `apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pay-api
+  namespace: payments
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: pay-api}}
+  template:
+    metadata: {labels: {app: pay-api}}
+    spec:
+      terminationGracePeriodSeconds: 30
+      initContainers:
+      - name: make-file
+        image: busybox:1.36
+        command: [sh, -c, 'yes chaipay-settlement | head -c 1048576 > /data/statement.bin']
+        volumeMounts: [{name: data, mountPath: /data}]
+      containers:
+      - name: nginx
+        image: nginx:1.27-alpine
+        env:
+        - name: NGINX_ENTRYPOINT_WORKER_PROCESSES_AUTOTUNE
+          value: "1"
+        resources:
+          limits:
+            cpu: "2"
+        ports: [{containerPort: 8080}]
+        lifecycle:
+          preStop:
+            exec: {command: [sh, -c, 'kill -TERM 1']}
+        volumeMounts: [{name: data, mountPath: /data}, {name: conf, mountPath: /etc/nginx/conf.d}]
+      volumes:
+      - {name: data, emptyDir: {}}
+      - {name: conf, configMap: {name: nginx-conf}}
+`;
+
+  const apiFile = 'pay-api.yaml';
+  const apiTarget = '(deploy(?:ment)?/pay-api|(?:pod/)?pay-api-[\\w-]+)';
+  const appPod = c => c.pods.find(p => p.labels?.app === 'pay-api');
+  function apiCluster(source, row, client, svcIP) {
+    return { nodes, pods: [client, row], deployments: [KG.incidentKit.deployment('pay-api')],
+      services: [KG.incidentKit.service('pay-api', 80, svcIP)], templateKey: JSON.stringify(podSpec(KG.yaml.parse(source))),
+      initialPod: row, restartAt: 0 };
+  }
+  // Sirf Pod template badalne ya restart par process ki memory dobara bharti hai.
+  function syncApi(c, boot) {
+    const ps = podSpec(c.manifest), key = JSON.stringify(ps);
+    const n = c.manifest.spec.replicas ?? 1;
+    if (key === c.templateKey && c.lastRestart === c.restartAt && c.deployments[0].ready === n + '/' + n) return;
+    c.templateKey = key;
+    c.lastRestart = c.restartAt;
+    const rs = 'pay-api-' + rsHash(key + '|' + c.restartAt);
+    c.pods = c.pods.filter(p => p.name === 'client');
+    for (let i = 0; i < n; i++) c.pods.push({ ...c.initialPod, name: rs + '-' + podSuffix(rs + i) });
+    c.deployments[0] = { ...c.deployments[0], ready: n + '/' + n, upToDate: n, available: n };
+    if (boot && n) boot(c);
+  }
+  const apiExists = (c, name) => /^deploy/.test(name) ? Boolean(appPod(c)) :
+    c.pods.some(p => p.name === name.replace(/^pod\//, ''));
+  function apiReads(onManifest) {
+    return [objectRead(dep, 'pay-api', c => c.manifest, onManifest),
+      rule('describe (?:po|pods?)(?: (?:-l|--selector)[ =]app=(pay-api)|[ /](\\S+))?', (s, m) => {
+        const c = s.cluster;
+        const pods = m[2] ? c.pods.filter(p => p.name === m[2]) : m[1] ? c.pods.filter(p => p.labels?.app === m[1]) : c.pods;
+        if (!pods.length) return m[2] ? notFound('pods', m[2]) : 'No resources found in payments namespace.';
+        return many(pods.map(p => {
+          const ps = p.name === 'client' ? { containers: [{ name: 'client', image: 'curlimages/curl:8.11.1', command: ['sleep', 'infinity'] }] } : podSpec(c.manifest);
+          return describePod(p, ps, { events: podEvents(p.name, p.node, ps) });
+        }));
+      }), rolloutRule('pay-api', () => ({ done: true }))];
+  }
+  const watchPod = pod('pay-api-55c974df5d-q4jds', 'pay-api', '10.244.2.125', worker2);
+  const stopPod = pod('pay-api-85d7b7fdd-jkcb8', 'pay-api', '10.244.1.71', worker);
+  const stopClient = { ...pod('client', 'client', '10.244.2.126', worker2), labels: {}, age: '2s' };
+  const watchClient = { ...stopClient, ip: '10.244.2.204' };
+  const watchIP = '10.96.124.122', stopIP = '10.96.61.91';
+  const ratesDoc = fee => ({ apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: 'rates', namespace: 'payments' }, data: { fee } });
+  const feePatch = fee => 'kubectl patch cm rates -p \'{"data":{"fee":"' + fee + '"}}\'';
+  const getFee = 'kubectl exec client -- curl -fsS http://pay-api/fee';
+  const modeOf = c => podSpec(c.manifest).containers[0].env?.find(e => e.name === 'RELOAD_MODE')?.value || 'watch-file';
+  function bootWatch(c) {
+    if (c.fileFee !== c.fee) c.projection = (c.projection + 1) % watchLinks.length;
+    c.fileFee = c.fee;
+    c.served = c.fee.trim();
+    c.reloaded = false;
+    c.watching = modeOf(c) !== 'poll-path';
+    c.log = ['start: fee=' + c.fee + ' mode=' + modeOf(c),
+      c.watching ? 'watch: /rates/fee (wd=1)' : 'poll: reading /rates/fee every 1s'];
+  }
+  function hasMount(ps, container, path, configMap) {
+    const mount = container?.volumeMounts?.find(v => v.mountPath === path && !v.subPath && !v.subPathExpr);
+    return Boolean(mount && ps.volumes?.some(v => v.name === mount.name && v.configMap?.name === configMap));
+  }
+  function watchAvailable(c) {
+    const ps = podSpec(c.manifest), api = ps.containers.find(x => x.name === 'pay-api');
+    return Boolean(appPod(c) && api?.image === 'python:3.12-alpine' && api.command?.join(' ') === 'python -u /app/app.py' &&
+      hasMount(ps, api, '/rates', 'rates') && hasMount(ps, api, '/app', 'pay-api-code'));
+  }
+  const watchReady = c => watchAvailable(c) && modeOf(c) === 'poll-path' && c.reloaded && c.served === c.fee;
+  function waitFile(s) {
+    const c = s.cluster;
+    if (!watchAvailable(c)) return 'pay-api ka process aur uske /rates aur /app mounts dekho.';
+    if (c.fileFee !== c.fee) {
+      c.fileFee = c.fee;
+      c.projection = (c.projection + 1) % watchLinks.length;
+      if (modeOf(c) === 'poll-path' && c.fileFee.trim() && c.fileFee.trim() !== c.served) {
+        c.served = c.fileFee.trim();
+        c.reloaded = true;
+        c.log.push('reload: fee=' + c.served);
+      } else if (c.watching) {
+        c.log.push('event: IN_ATTRIB', 'event: IN_DELETE_SELF', 'event: IN_IGNORED');
+        c.watching = false;
+      }
+    }
+    return '/rates/fee=' + c.fileFee;
+  }
+  const waitSource = [
+    '#!/bin/sh', 'set -eu', 'fee=$(kubectl get cm rates -o jsonpath=\'{.data.fee}\')',
+    'for i in $(seq 60); do', '  if [ "$(kubectl exec deploy/pay-api -- cat /rates/fee)" = "$fee" ]; then',
+    '    sleep 2', '    echo "/rates/fee=$fee"', '    exit 0', '  fi', '  sleep 2', 'done', 'exit 1'
+  ].join('\n');
+  const watchCluster = { ...apiCluster(watchSource, watchPod, watchClient, watchIP), lastRestart: 0, fee: '11', fileFee: '10',
+    served: '10', projection: 0, watching: true, reloaded: false, log: ['start: fee=10 mode=watch-file', 'watch: /rates/fee (wd=1)'] };
+  const watchLinks = [
+    'total 12\ndrwxrwxrwx    3 root     root          4096 Dec  4 22:33 .\ndrwxr-xr-x    1 root     root          4096 Dec  4 22:33 ..\ndrwxr-xr-x    2 root     root          4096 Dec  4 22:33 ..2026_12_04_22_33_07.690598615\nlrwxrwxrwx    1 root     root            31 Dec  4 22:33 ..data -> ..2026_12_04_22_33_07.690598615\nlrwxrwxrwx    1 root     root            10 Dec  4 22:33 fee -> ..data/fee',
+    'total 12\ndrwxrwxrwx    3 root     root          4096 Dec  4 22:34 .\ndrwxr-xr-x    1 root     root          4096 Dec  4 22:33 ..\ndrwxr-xr-x    2 root     root          4096 Dec  4 22:34 ..2026_12_04_22_34_18.2706834146\nlrwxrwxrwx    1 root     root            32 Dec  4 22:34 ..data -> ..2026_12_04_22_34_18.2706834146\nlrwxrwxrwx    1 root     root            10 Dec  4 22:33 fee -> ..data/fee',
+    "total 12\ndrwxrwxrwx    3 root     root          4096 Dec  5 18:11 .\ndrwxr-xr-x    1 root     root          4096 Dec  5 18:10 ..\ndrwxr-xr-x    2 root     root          4096 Dec  5 18:11 ..2026_12_05_18_11_50.3149671719\nlrwxrwxrwx    1 root     root            32 Dec  5 18:11 ..data -> ..2026_12_05_18_11_50.3149671719\nlrwxrwxrwx    1 root     root            10 Dec  5 18:10 fee -> ..data/fee",
+    "total 12\ndrwxrwxrwx    3 root     root          4096 Dec  5 18:11 .\ndrwxr-xr-x    1 root     root          4096 Dec  5 18:11 ..\ndrwxr-xr-x    2 root     root          4096 Dec  5 18:11 ..2026_12_05_18_11_59.2142980702\nlrwxrwxrwx    1 root     root            32 Dec  5 18:11 ..data -> ..2026_12_05_18_11_59.2142980702\nlrwxrwxrwx    1 root     root            10 Dec  5 18:11 fee -> ..data/fee"];
+  function storeFee(s, value, verb) {
+    if (typeof value !== 'string') return bad('rates.yaml mein data.fee ko string ke roop mein likho.');
+    if (s.cluster.fee !== value) s.cluster.reloaded = false;
+    s.cluster.fee = value;
+    return 'configmap/rates ' + verb;
+  }
+  const watchApp = String.raw`import ctypes, os, struct, threading, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+PATH = '/rates/fee'
+MODE = os.environ.get('RELOAD_MODE', 'watch-file')
+fee = open(PATH).read().strip()
+
+def log(m):
+    print(m, flush=True)
+
+NAMES = {0x2: 'IN_MODIFY', 0x4: 'IN_ATTRIB', 0x400: 'IN_DELETE_SELF', 0x800: 'IN_MOVE_SELF', 0x8000: 'IN_IGNORED'}
+
+def watch_file():
+    global fee
+    libc = ctypes.CDLL(None, use_errno=True)
+    fd = libc.inotify_init()
+    wd = libc.inotify_add_watch(fd, PATH.encode(), 0x2 | 0x4 | 0x400 | 0x800)
+    log(f'watch: {PATH} (wd={wd})')
+    while True:
+        buf = os.read(fd, 4096)
+        i = 0
+        while i < len(buf):
+            _, mask, _, ln = struct.unpack_from('iIII', buf, i)
+            i += 16 + ln
+            log('event: ' + '|'.join(n for b, n in NAMES.items() if mask & b))
+            if mask & 0x2:
+                fee = open(PATH).read().strip()
+                log(f'reload: fee={fee}')
+
+def poll_path():
+    global fee
+    log(f'poll: reading {PATH} every 1s')
+    while True:
+        time.sleep(1)
+        try:
+            v = open(PATH).read().strip()
+        except OSError:
+            continue
+        if v and v != fee:
+            fee = v
+            log(f'reload: fee={fee}')
+
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = (fee + '\n').encode() if self.path == '/fee' else b'ok\n'
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/plain')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    def log_message(self, *a):
+        pass
+
+log(f'start: fee={fee} mode={MODE}')
+threading.Thread(target=poll_path if MODE == 'poll-path' else watch_file, daemon=True).start()
+ThreadingHTTPServer(('', 8080), H).serve_forever()
+`;
+  const watchMission = mission({
+    file: apiFile, source: watchSource, resource: 'deployment.apps', cluster: watchCluster,
+    goal: 'Finance ne rates mein fee 11 likhi hai. Pay-api ko har agli fee bina restart serve karni hai. ./wait-file.sh mounted file ka intezaar poora karta hai.',
+    files: {
+      'wait-file.sh': { content: waitSource, desc: 'ConfigMap ki value Pod mein aane tak ruko', apply: waitFile },
+      'rates.yaml': { editable: true, content: 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: rates\n  namespace: payments\ndata:\n  fee: "11"\n',
+        apply: (s, text, docs) => {
+          const doc = docs?.[0];
+          if (docs?.length !== 1 || !doc) return bad('rates.yaml mein ek ConfigMap chahiye.');
+          const error = KG.incidentKit.validateDoc(doc, ratesDoc('11'));
+          return error ? bad(error) : storeFee(s, doc.data?.fee, 'configured');
+        } },
+    },
+    onInstall: s => syncApi(s.cluster, bootWatch),
+    reads: [...apiReads(),
+      objectRead('(?:cm|configmaps?)', 'rates', c => ratesDoc(c.fee)),
+      remote(apiTarget, 'cat /app/app\\.py', (s, m) => apiExists(s.cluster, m[1]) ? watchApp.trimEnd() : notFound('pods', m[1])),
+      remote(apiTarget, '(cat /rates/fee|ls -la /rates/?|readlink /rates/(?:fee|\\.\\.data))', (s, m) => {
+        const c = s.cluster;
+        if (!apiExists(c, m[1])) return notFound('pods', m[1]);
+        if (m[2] === 'cat /rates/fee') return c.fee === c.fileFee ? record(s, 'mounted', c.fileFee) : c.fileFee;
+        if (m[2] === 'readlink /rates/fee') return '..data/fee';
+        const links = watchLinks[c.projection];
+        return m[2].startsWith('readlink') ? links.match(/\.\.data -> (\S+)/)[1] : links;
+      }),
+      rule('logs (?:--tail[ =]\\d+ )?' + apiTarget + '(?: --tail[ =]\\d+)?', (s, m) => {
+        if (!apiExists(s.cluster, m[1])) return notFound('pods', m[1]);
+        const out = tailOf(s.cluster.log.join('\n'), m);
+        return out.includes('IN_IGNORED') ? record(s, 'ignored', out) : out;
+      }),
+      ...http({ host: 'pay-api', svcIP: watchIP, clients: [watchClient], backends: [watchPod], clientsOnly: true,
+        endpointPort: () => 8080, serve: (c, path, port, client, backend, method) => {
+          if (port !== 8080 || !watchAvailable(c)) return { code: 0 };
+          if (method === 'HEAD') return { code: 501, reason: "Unsupported method ('HEAD')", raw: true, bytes: 357,
+            server: 'BaseHTTP/0.6', date: 'Sat, 05 Dec 2026 18:14:47 GMT',
+            headers: 'Connection: close\nContent-Type: text/html;charset=utf-8\nContent-Length: 357\n' };
+          const body = path === '/fee' ? c.served : 'ok';
+          return { code: 200, body, raw: true, server: 'BaseHTTP/0.6', date: 'Fri, 04 Dec 2026 22:34:22 GMT',
+            headers: 'Content-Type: text/plain\nContent-Length: ' + KG.incidentKit.size(body + '\n') + '\n' };
+        }, onSeen: (s, r, t, out) => {
+          if (r.code !== 200 || t.path !== '/fee' || out.split('\n').pop() !== s.cluster.served) return;
+          if (s.cluster.fileFee !== s.cluster.served && s.cluster.fileFee === s.cluster.fee) record(s, 'stale', out);
+          if (watchReady(s.cluster)) record(s, 'fresh', out);
+        } })],
+    writes: install => [...resourceChanges(dep, 'pay-api', install),
+      rule('patch (?:cm|configmaps?)[ /]rates (.+)', (s, m) => {
+        const args = words(m[1]), at = args.indexOf('-p');
+        try { return storeFee(s, JSON.parse(at >= 0 ? args[at + 1] : args.find(x => x.startsWith('--patch='))?.slice(8)).data.fee, 'patched'); }
+        catch { return bad('rates ka patch padho. data.fee mein nayi fee likho.'); }
+      }),
+      rule('set env ' + dep + '[ /]pay-api RELOAD_MODE=([\\w-]+)', (s, m) => {
+        const doc = KG.cloneCluster(s.cluster.manifest), container = podSpec(doc).containers[0];
+        const env = container.env || (container.env = []), mode = env.find(e => e.name === 'RELOAD_MODE');
+        if (mode?.value === m[1]) return '';
+        if (mode) mode.value = m[1]; else env.push({ name: 'RELOAD_MODE', value: m[1] });
+        return install(s, doc, 'env updated');
+      }),
+      rule('rollout restart ' + dep + '[ /]pay-api', s => {
+        s.cluster.restartAt++; syncApi(s.cluster, bootWatch); return 'deployment.apps/pay-api restarted';
+      })],
+    tasks: [seen('Pod mein nayi fee ki file padho.', 'mounted'), seen('Ussi update par /fee ka purana jawab dekho.', 'stale'),
+      seen('App ke log mein file watch ka aakhri event padho.', 'ignored'), after('Fix ke baad ek aur fee bhejo. Usi Pod se nayi fee padho.', 'fresh', watchReady)],
+    solution: ['./wait-file.sh', 'kubectl exec deploy/pay-api -- cat /rates/fee', getFee, 'kubectl exec deploy/pay-api -- ls -la /rates',
+      'kubectl logs deploy/pay-api', 'kubectl exec deploy/pay-api -- cat /app/app.py', 'kubectl set env deploy/pay-api RELOAD_MODE=poll-path', feePatch('13'), './wait-file.sh', getFee],
+    why: ['Script tab lautti hai jab mounted file mein 11 aa jaata hai.', 'Pod ki file mein 11 milta hai. Ab file pahunch chuki hai.',
+      'HTTP par 10 milta hai. Pay-api abhi memory se purani fee de raha hai.', 'fee ka raasta ..data/fee hai. Update par ..data ek nayi directory par jaata hai.',
+      'IN_DELETE_SELF aur IN_IGNORED ke baad purani file ki watch khatam ho gayi.', 'app.py mein poll_path har second /rates/fee kholta hai. RELOAD_MODE se app mode chunta hai.', 'Poll mode har second path phir se kholta hai.',
+      'Fee 13 bhejne se pata chalega ki fix agli baar bhi kaam karta hai.', 'Script fee 13 wali file ka intezaar karti hai.', 'Ab /fee bhi 13 deta hai. Beech mein Pod restart nahi hua.'],
+    hints: ['Ek hi update ke liye ConfigMap, mounted file aur /fee ki values milao. Phir app ka log padho.',
+      'Pay-api purani file par laga watch kho deta hai. app.py mein dekho pay-api kis mode mein path dobara kholta hai.'],
+    cause: 'Kubelet ne ..data ko nayi directory par lagaya. Watch purani file par thi. IN_IGNORED ke baad pay-api ne watch dobara nahi lagayi.',
+    successText: 'Pay-api ne agli fee bina restart serve ki. Ab finance ka agla rate change bhi Pod tak pahunch sakta hai.',
+  });
+
+
+  const hookPath = '/spec/template/spec/containers/0/lifecycle/preStop';
+  const dropHook = "kubectl patch deploy pay-api --type=json -p='[" + JSON.stringify({ op: 'remove', path: hookPath }) + "]'";
+  function statementAvailable(c) {
+    const ps = podSpec(c.manifest), nginx = ps.containers.find(x => x.name === 'nginx');
+    const writer = ps.initContainers?.find(x => x.name === 'make-file');
+    const data = writer?.volumeMounts?.find(m => m.mountPath === '/data');
+    return Boolean(appPod(c) && nginx?.image === 'nginx:1.27-alpine' && !nginx.command?.length && !nginx.args?.length &&
+      data && writer.command?.join(' ').includes('head -c 1048576 > /data/statement.bin') &&
+      nginx.volumeMounts?.some(m => m.name === data.name && m.mountPath === '/data') && hasMount(ps, nginx, '/etc/nginx/conf.d', 'nginx-conf'));
+  }
+  function stopMode(c) {
+    const ps = podSpec(c.manifest), nginx = ps.containers.find(x => x.name === 'nginx');
+    if (!statementAvailable(c)) return 'unknown';
+    const hook = nginx.lifecycle?.preStop;
+    if (!hook) return 'image';
+    const args = hook.exec?.command?.slice();
+    if (!Array.isArray(args) || !args.length) return 'unknown';
+    // Shell ke bina ["kill -QUIT 1"] ek hi executable ka naam hota hai.
+    const cmd = args.length === 3 && /^(?:\/bin\/)?sh$/.test(args[0]) && args[1] === '-c' ? words(args[2]) : args;
+    if (cmd.length === 3 && /^(?:\/usr\/sbin\/)?nginx$/.test(cmd[0]) && cmd[1] === '-s' && cmd[2] === 'quit') return 'quit';
+    if (cmd.length === 2 && cmd[0] === 'sleep' && cmd[1] === '5') return 'sleep';
+    if (args !== cmd && cmd[0] === 'kill' && cmd.at(-1) === '1') {
+      if (cmd.length === 2) return 'term-default';
+      if (cmd.length === 3 && cmd[1] === '-QUIT') return 'quit';
+      if (cmd.length === 3 && cmd[1] === '-TERM') return 'term';
+    }
+    return 'unknown';
+  }
+  const graceOf = c => podSpec(c.manifest).terminationGracePeriodSeconds ?? 30;
+  const stopReady = c => ['image', 'quit', 'sleep'].includes(stopMode(c)) && graceOf(c) >= 30;
+  const rolloutSource = [
+    '#!/bin/sh', 'set -eu', 'old=$(kubectl get pod -l app=pay-api -o jsonpath=\'{.items[0].metadata.name}\')',
+    'kubectl logs -f "$old" -c nginx > previous.log 2>&1 &', 'logger=$!',
+    "kubectl exec client -- curl -sS -o /tmp/s.bin -w '%{http_code} %{size_download}\\n' http://pay-api/statement.bin &",
+    'dl=$!', 'sleep 2', 'kubectl rollout restart deploy/pay-api', 'kubectl rollout status deploy/pay-api --timeout=120s',
+    'rc=0', 'wait "$dl" || rc=$?', 'echo "curl exit=$rc"', 'wait "$logger" || true',
+    "awk '/signal (15|3) / && !signal++ {sub(/^.*: signal /, \"signal \"); sub(/ received from [0-9]+,/, \" received,\"); print} /gracefully shutting down/ && !worker++ {print \"gracefully shutting down\"}' previous.log > shutdown.log",
+  ].join('\n');
+  function rolloutTest(s) {
+    const c = s.cluster, old = appPod(c), mode = stopMode(c);
+    if (!old) return 'Test shuru karne ke liye ek pay-api Pod chahiye.';
+    const pass = stopReady(c), short = graceOf(c) === 5 && mode === 'image';
+    if (!pass && !short && !['term', 'term-default'].includes(mode))
+      return 'Is hook aur grace period ke saath byte count ke liye real lab 35 chalao.';
+    const bytes = pass ? 1048576 : short ? 524288 : mode === 'term-default' ? 196608 : 262144;
+    s.saved = s.saved || {};
+    s.saved['shutdown.log'] = mode.startsWith('term') ? 'signal 15 (SIGTERM) received, exiting'
+      : 'signal 3 (SIGQUIT) received, shutting down\ngracefully shutting down';
+    c.oldPod = old.name;
+    c.restartAt++;
+    syncApi(c);
+    record(s, pass ? 'full' : 'cut', bytes);
+    const result = ['deployment.apps/pay-api restarted', 'deployment "pay-api" successfully rolled out', '200 ' + bytes];
+    if (!pass) result.push('curl: (18) end of response with ' + (1048576 - bytes) + ' bytes missing', 'command terminated with exit code 18');
+    result.push('curl exit=' + (pass ? 0 : 18));
+    return result.join('\n');
+  }
+  const stopMission = mission({
+    file: apiFile, source: stopSource, resource: 'deployment.apps',
+    goal: 'Statement ka poora 1 MiB rollout ke dauraan bhi milna chahiye. ./rollout-test.sh download shuru karke release karta hai. Purane Pod ke signal shutdown.log mein milenge.',
+    cluster: { ...apiCluster(stopSource, stopPod, stopClient, stopIP), lastRestart: 0 },
+    files: { 'rollout-test.sh': { content: rolloutSource, desc: 'Download ke beech rollout chalao', apply: rolloutTest } },
+    onInstall: s => syncApi(s.cluster),
+    reads: [...apiReads((s, out) => { if (out.includes('kill -TERM 1')) record(s, 'hook', out); }),
+      remote(apiTarget, 'cat /proc/1/comm', (s, m) => apiExists(s.cluster, m[1]) ?
+        'Defaulted container "nginx" out of: nginx, make-file (init)\nnginx' : notFound('pods', m[1])),
+      eventsRule(s => {
+        const c = s.cluster, p = appPod(c);
+        const rows = p ? getEvents(podEvents(p.name, p.node, podSpec(c.manifest)), p.name) : [];
+        if (c.oldPod) rows.push(['15s', 'Normal', 'Killing', 'pod/' + c.oldPod, 'Stopping container nginx']);
+        return rows;
+      }),
+      ...http({ kind: 'nginx', host: 'pay-api', svcIP: stopIP, clients: [stopClient], backends: [stopPod], clientsOnly: true,
+        endpointPort: () => 8080, serve: (c, path, port) => {
+          if (!statementAvailable(c) || port !== 8080) return { code: 0 };
+          if (path !== '/statement.bin') return { code: 404, body: KG.incidentKit.nginxError(404, 'Not Found') };
+          return { code: 200, bytes: 1048576, get body() {
+              const line = 'chaipay-settlement\n';
+              return line.repeat(Math.ceil(1048576 / line.length)).slice(0, 1048576);
+            }, time: '15.021595', date: 'Fri, 04 Dec 2026 22:33:10 GMT',
+            headers: 'Content-Type: application/octet-stream\nContent-Length: 1048576\nLast-Modified: Fri, 04 Dec 2026 22:33:08 GMT\nConnection: keep-alive\nETag: "6b133fa4-100000"\nAccept-Ranges: bytes\n' };
+        } })],
+    writes: install => [...resourceChanges(dep, 'pay-api', install), rule('rollout restart ' + dep + '[ /]pay-api', s => {
+      s.cluster.restartAt++; syncApi(s.cluster); return 'deployment.apps/pay-api restarted';
+    })],
+    tasks: [seen('Rollout ke beech adhoora download dekho.', 'cut'), seen('Deployment mein band hote waqt chalne wali command padho.', 'hook'),
+      after('Fix ke baad rollout ke beech poore 1048576 bytes lo.', 'full', stopReady)],
+    solution: ['kubectl exec client -- curl -sI http://pay-api/statement.bin', './rollout-test.sh', 'cat shutdown.log',
+      'kubectl exec deploy/pay-api -- cat /proc/1/comm', 'kubectl get deploy pay-api -o yaml', dropHook, './rollout-test.sh'],
+    why: ['Content-Length 1048576 hai. Poore download ke liye itne bytes chahiye.', 'HTTP 200 mila, par beech mein stream kat gayi. Curl exit 18 deta hai.',
+      'Purane Pod ke log mein SIGTERM ke saath exiting dikhta hai.', 'PID 1 par nginx hai. Hook ka signal seedha NGINX master ko milta hai.',
+      'Deployment ke preStop mein kill -TERM 1 milta hai. Pod ke describe mein hook nahi dikhta.',
+      'Hook hataane par is image ka stop signal SIGQUIT lagta hai. Workers chalti request poori kar sakte hain.',
+      'Isi rollout test mein curl exit 0 aur 1048576 bytes milte hain.'],
+    hints: ['File ka Content-Length aur rollout ke beech mile bytes milao. Purane Pod ka shutdown.log padho.',
+      'Deployment ke preStop se NGINX master ko fast shutdown ka signal milta hai. Sirf grace period badhane se signal nahi badalta.'],
+    cause: 'preStop ne PID 1 ko SIGTERM bheja. NGINX ne chalti download beech mein band kar di. Is image ka SIGQUIT workers ko download poori karne ka waqt deta hai.',
+    successText: 'Rollout ke beech poori statement mili. Curl ne 1048576 bytes padhe aur exit 0 diya.',
+  });
+
   KG.registerLevels('incidents', [
     level({
       id: 'inc-init-request', dir: '32-init-request', icon: '🧮', title: 'Chhota app, bahut badi request', badge: 'Request Jaasoos', mission: initMission,
@@ -514,7 +903,7 @@ spec:
       interview: [
         question('kubectl set env se DEST_URL dobara usi value par set kiya. Order badlega?', ['Haan, naam aakhir mein jaayega', 'Nahi, naam apni jagah rahega', 'Haan, list alphabet se lagegi'], 1,
           ['Purana naam apni jagah rehta hai. Sirf naya naam aakhir mein judta hai.', 'set env maujood naam ki value badalta hai, jagah nahi.', 'Kubernetes list ko sort nahi karta.']),
-        question('Terminal mein likha: kubectl set env deploy/notify DEST_URL=http://$(LEDGER_HOST):8080/receipt. Kya hua?', ['Kubernetes ko $(LEDGER_HOST) mila', 'Bash ne use command samjha', 'kubectl ne error de diya'], 1,
+        question('Terminal mein likha: kubectl set env deploy/notify DEST_URL=… Value mein $(LEDGER_HOST) tha, quotes nahi the. Kya hua?', ['Kubernetes ko $(LEDGER_HOST) mila', 'Bash ne use command samjha', 'kubectl ne error de diya'], 1,
           ['Bina single quote ke bash pehle $(...) chalata hai. Kubernetes tak khaali value pahunchti hai.', 'Bash ne LEDGER_HOST naam ki command dhoondhi. Woh nahi mili, toh value khaali ho gayi.', 'kubectl ko toh khaali value mili. Woh khushi se laga deta hai.']),
         question('Literal $(NAAM) chahiye, bina bhare. Kya likhoge?', ['\\$(NAAM)', '$$(NAAM)', '"$(NAAM)"'], 1,
           ['Backslash yahan kaam nahi karta.', '$$ Kubernetes ke liye ek $ ban jaata hai. Value literal rehti hai.', 'Quotes YAML ke hain. Kubernetes phir bhi bhar dega.'])],
@@ -522,6 +911,62 @@ spec:
         ['${NAAM} Kubernetes bharta hai?', 'Nahi. Yeh shell ka tareeka hai. Kubernetes ise chhod deta hai.'],
         ['set env order badalta hai?', 'Nahi. Maujood naam apni jagah. Naya naam aakhir mein.']],
       practice: 'DEST_URL ki asli value padho. Env ka order dekho. LEDGER_HOST ko upar rakho.',
+    }),
+    level({
+      id: 'inc-config-watch', dir: '34-config-watch', icon: '🪙', title: 'Fee badli, bill purana', badge: 'Fee Jaasoos', mission: watchMission,
+      story: "Finance ne ChaiPay ki fee 10 se 11 kar di. Payments team ko ab bhi 10 ka bill mil raha hai. Pay-api ka Pod Ready hai.",
+      tools: "Client se <code>curl -i http://pay-api/fee</code> chalao. Pod ke andar <code>cat /rates/fee</code> mounted file padhta hai. <code>ls -la /rates</code> directory ke links dikhata hai.",
+      objectives: ["ConfigMap, mounted file aur HTTP ki fee milao.","App ke log mein update ka raasta dekho."],
+      success: ["Main bata sakta hoon ki file badalne ke baad bhi fee purani kyun rahi.","Main agli fee bina Pod restart kiye check kar sakta hoon."],
+      first: [
+        question("Rates ki fee badli. Client purani fee dekh raha hai. Pehle kya milaoge?", ["Deployment ki image aur tag","Pod ki file aur HTTP jawab","Pod ka naam aur IP"], 1,
+          ["Image se nayi fee ka pata nahi chalta.","File batati hai Pod tak kya aaya. HTTP batata hai app kya de raha hai.","Naam aur IP se fee nahi dikhti."]),
+        question("ConfigMap mein 11 hai. Pod ki file abhi 10 hai. Agla check kya hai?", ["Pod ka restart count padho","Mounted file thodi der baad padho","Client ka DNS cache khaali karke dekho"], 1,
+          ["Restart count se file ki umar nahi dikhti.","Kubelet ko nayi value mount tak laane mein waqt lag sakta hai.","DNS Service ka pata deta hai. File ki value Pod mein padho."])],
+      transfer: [
+        question("File mein 12 hai. HTTP 11 deta hai. Ab kis taraf jaanch karoge?", ["App ki reload logic","Kubelet ki memory limit","DNS ke records"], 0,
+          ["File Pod tak pahunch gayi. Ab dekho app file kab kholta hai.","Kubelet mounted file badal chuka hai.","Client ko HTTP jawab mil raha hai."]),
+        question("Restart par nayi fee mil gayi. Kaunsa test fix ko sach mein jaanchega?", ["Wahi URL dobara kholo","Bina restart agli fee bhejo","Purane Pod ka shutdown log dekho"], 1,
+          ["Doosri request bhi startup par padhi fee de sakti hai.","Ek aur update se pata chalega ki chalti process reload karti hai.","Purane Pod ka log agli fee ka jawab nahi batata."])],
+      interview: [
+        question("File par IN_IGNORED mila. Agli update dekhne ke liye kya chahiye?", ["Ussi watch se phir padho","Nayi file par watch lagao","ConfigMap ko phir bana kar dekho"], 1,
+          ["Purani watch khatam ho chuki hai.","Path kholkar nayi file ki watch lagani hogi. Directory watch bhi updates sambhal sakti hai.","ConfigMap dobara banane se app ki purani watch nahi lautti."]),
+        question("Purana file handle khula raha. ..data badalne par handle kahan jaayega?", ["Naye fee path par","Purani khuli file par","Nayi directory ke inode par"], 1,
+          ["Khule handle ke liye path dobara resolve nahi hota.","Khula handle usi file se juda rehta hai jise app ne pehle khola tha.","Directory badalne se purana handle us directory par nahi jaata."]),
+        question("Agar /rates/fee hi purani hai, pehle kahan dekhoge?", ["Kubelet ke volume update mein","App ke HTTP response cache mein","Client ke DNS mein"], 0,
+          ["Pod ki file tak update aana pehla step hai.","HTTP cache ki jaanch file badalne ke baad karo.","DNS se file ka content nahi badalta."])],
+      cards: [["..data kis taraf jaata hai?","Kubelet ne jis directory mein current config rakhi hai, ..data us directory ka link hai."],
+        ["IN_IGNORED ke baad purani watch ka kya hota hai?","Watch khatam ho gayi hai. Nayi file ke events us watch par nahi aayenge."],
+        ["Restart ke baad fee nayi hai. Ab kya check karoge?","Ek aur fee bhejo. Usi Pod ki file, log aur HTTP jawab milao."]],
+      practice: "Lab mein fee badlo. File aur HTTP jawab milao. Agla update bina restart check karo.",
+    }),
+    level({
+      id: 'inc-nginx-stop', dir: '35-nginx-stop', icon: '📥', title: 'Rollout mein aadhi statement', badge: 'Download Jaasoos', mission: stopMission,
+      story: "ChaiPay ki monthly statement 1 MiB ki hai. Aam din par poori milti hai. Release ke waqt finance ko HTTP 200 milta hai, par download beech mein ruk jaati hai.",
+      tools: "<code>curl -I</code> se file ka Content-Length padho. <code>./rollout-test.sh</code> chalti download ke beech rollout karta hai. Script purane Pod ke shutdown log ki signal wali lines <code>shutdown.log</code> mein rakhti hai.",
+      objectives: ["HTTP status ke saath transfer ka byte count padho.","Purane NGINX Pod ke shutdown ko download se jodo."],
+      success: ["Main purane Pod ka stop signal dhoondh sakta hoon.","Main rollout ke beech poori statement lekar fix check kar sakta hoon."],
+      first: [
+        question("Statement ke liye HTTP 200 mila. Client adhuri file batata hai. Kya milaoge?", ["Pod ka naam aur umar","Mile bytes aur Content-Length","Service port aur Deployment ka naam"], 1,
+          ["Pod ki umar file ka size nahi batati.","200 headers ke saath milta hai. Body ka count alag se dekho.","Service connection bana chuki hai. Pehle transfer ka result dekho."]),
+        question("Download aam waqt mein poori hoti hai. Release ke waqt kaise jaanchoge?", ["Release ke baad file kholo","Download ke beech rollout karo","Har Pod ki readiness alag se check karo"], 1,
+          ["Naya Pod puri file de sakta hai. Purani request ki jaanch chhoot jaayegi.","Chalti request purane Pod ke shutdown se guzregi.","Readiness se chalti download ka result nahi milta."])],
+      transfer: [
+        question("Grace 60 karne ke baad bhi SIGTERM se nginx turant band hua. Kyun?", ["Grace turant exit ko rokta hai","Grace sirf waqt ki had hai","Grace DNS ke liye hai"], 1,
+          ["Grace process ko poora waqt zinda nahi rakhta.","NGINX fast stop par pehle hi exit kar sakta hai.","Grace container termination par lagta hai."]),
+        question("Hook hata diya. Grace 5 s hai. 15 s ka transfer phir kata. Kya dekhoge?", ["Bacha hua shutdown time","Image pull ka timeout","Naye Pod ke DNS record ki umar"], 0,
+          ["Grace khatam hone par bache process zabardasti band ho sakte hain.","Image pull time se old Pod ke workers ko extra waqt nahi milta.","DNS badalne se khuli connection nayi jagah nahi jaati."])],
+      interview: [
+        question("Killing event mein “Stopping container nginx” hai. Signal kahan se pakdoge?", ["Naye Pod ki age se","Purane NGINX ke shutdown log se","Service ke EndpointSlice ki Ready condition se"], 1,
+          ["Naye Pod ki umar signal nahi batati.","Purana NGINX master jo signal milta hai, use log mein likhta hai. Log Pod hatne se pehle lo.","Endpoint ki condition mein process ka signal nahi hota."]),
+        question("preStop mein sh -c 'kill 1' hai. NGINX master ko kya milega?", ["Default SIGTERM","Graceful SIGQUIT","SIGKILL"], 0,
+          ["Signal ka naam chhodne par kill SIGTERM bhejta hai.","QUIT ko alag se chunna padta hai.","kill ka default KILL nahi hai."]),
+        question("NGINX ki nayi image aayi hai. Kaunsi jaanch dobara karoge?", ["Sirf /health ka status","Rollout mein chalti download","Naye Pod ki image ka size aur layers"], 1,
+          ["/health chhoti request hai aur release se pehle khatam ho sakti hai.","Image ka stop signal aur entrypoint badal sakte hain. Chalti download se nateeja dekho.","Image ka size shutdown ka result nahi batata."])],
+      cards: [["200 milne ke baad bhi curl exit 18 kyun?","Headers aa gaye the. Body mein Content-Length se kam bytes mile."],
+        ["NGINX master ko SIGQUIT mile toh workers kya karte hain?","Workers naya kaam lena band karte hain aur chalti requests poori karte hain."],
+        ["Grace period mein preStop ka waqt kahan ginta hai?","Hook ko bhi usi grace period se waqt milta hai. Workers ke liye baaki waqt bachta hai."]],
+      practice: "Lab mein download chalao. Release ke beech byte count aur curl ka exit code padho.",
     }),
   ]);
 })();

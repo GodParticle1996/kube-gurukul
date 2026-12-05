@@ -13,5 +13,43 @@
     "kubectl set env deploy/notify 'DEST_URL=http://$(LEDGER_HOST):8080/receipt'",
     "kubectl get deploy notify -o jsonpath='{.spec.template.spec.containers[0].env[*].name}'",
     "kubectl logs deploy/notify --tail=2"
+  ],
+  "inc-config-watch|t0": [
+    "./wait-file.sh",
+    "kubectl exec deploy/pay-api -- cat /rates/fee",
+    "kubectl exec client -- curl -fsS http://pay-api/fee",
+    "kubectl exec deploy/pay-api -- ls -la /rates",
+    "kubectl logs deploy/pay-api --tail=5",
+    {
+      "edit": "pay-api.yaml",
+      "change": [
+        [
+          "        image: python:3.12-alpine",
+          "        image: python:3.12-alpine\n        env:\n        - name: RELOAD_MODE\n          value: poll-path"
+        ]
+      ]
+    },
+    "kubectl apply -f pay-api.yaml",
+    {
+      "edit": "rates.yaml",
+      "change": [
+        [
+          "fee: \"11\"",
+          "fee: \"12\""
+        ]
+      ]
+    },
+    "kubectl apply -f rates.yaml",
+    "./wait-file.sh",
+    "kubectl exec client -- curl -fsS http://pay-api/fee"
+  ],
+  "inc-nginx-stop|t0": [
+    "./rollout-test.sh",
+    "cat shutdown.log",
+    "kubectl get events --field-selector reason=Killing",
+    "kubectl exec deploy/pay-api -- cat /proc/1/comm",
+    "kubectl get deploy pay-api -o yaml",
+    "kubectl patch deploy pay-api --type=json -p='[{\"op\":\"replace\",\"path\":\"/spec/template/spec/containers/0/lifecycle/preStop/exec/command\",\"value\":[\"/usr/sbin/nginx\",\"-s\",\"quit\"]}]'",
+    "./rollout-test.sh"
   ]
 }

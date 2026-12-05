@@ -1844,3 +1844,29 @@ VISUALS['inc-env-order'] = {
     ],
   },
 };
+VISUALS['inc-config-watch'] = {
+  t: 'Bill ki fee kahan se aayi?', scene: {
+    nodes: [
+      { id: 'rates', col: 0, row: 0, icon: '📋', label: 'rates', sub: 'Finance ki fee' },
+      { id: 'file', col: 1, row: 0, icon: '📄', label: '/rates/fee' },
+      { id: 'api', col: 2, row: 0, icon: '🪙', label: 'GET /fee' },
+    ],
+    steps: [
+      { from: 'rates', to: 'file', label: 'Volume update', say: 'Finance ne 11 likha. Pod ki mounted file mein bhi 11 aa gaya.', tone: 'good' },
+      { from: 'file', to: 'api', label: 'Bill ab bhi 10', say: 'Client ko pay-api se abhi 10 milta hai. App ka log dekho.', tone: 'bad' },
+    ],
+  },
+};
+VISUALS['inc-nginx-stop'] = {
+  t: 'Release ke beech download', scene: {
+    nodes: [
+      { id: 'client', col: 0, row: 0, icon: '📥', label: 'Finance' },
+      { id: 'old', col: 1, row: 0, icon: '📦', label: 'Purana NGINX' },
+      { id: 'release', col: 2, row: 0, icon: '🔁', label: 'Rollout' },
+    ],
+    steps: [
+      { from: 'client', to: 'old', label: 'HTTP 200', say: 'Purana Pod statement bhejna shuru karta hai. File 1 MiB ki hai.', tone: 'good' },
+      { from: 'release', to: 'old', label: 'Download kati', say: 'Release mein purana Pod band hua. Client ko sirf 262144 bytes mile.', tone: 'bad' },
+    ],
+  },
+};

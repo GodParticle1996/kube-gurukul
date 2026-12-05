@@ -47,6 +47,19 @@ newest_pod() {
     | awk -F'|' '$2 == "" && $3 == "Running" { n = $1 } END { print n }'
 }
 
+# Wait for a Service to publish a Ready address. A rollout can finish before this update.
+# Pass a Pod IP when the test needs that Pod to be the only backend.
+wait_ready_endpoint() {
+  local ns=$1 service=$2 expected=${3:-} addresses deadline=$((SECONDS + 60))
+  local template='{{range .items}}{{range .endpoints}}{{if .conditions.ready}}{{range .addresses}}{{println .}}{{end}}{{end}}{{end}}{{end}}'
+  while (( SECONDS < deadline )); do
+    addresses=$(kubectl -n "$ns" get endpointslices -l "kubernetes.io/service-name=$service" -o "go-template=$template") || return 1
+    [[ -n "$addresses" && (-z "$expected" || "$addresses" == "$expected") ]] && return 0
+    sleep 1
+  done
+  return 1
+}
+
 need_cluster() {
   command -v kubectl >/dev/null 2>&1 || { echo "${R}kubectl nahi mila — pehle install karo (README → Setup)${N}"; exit 2; }
   kubectl get --raw /readyz >/dev/null 2>&1 || {

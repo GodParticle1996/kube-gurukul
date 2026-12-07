@@ -1930,3 +1930,63 @@ VISUALS['inc-rbac-subject'] = {
     ],
   },
 };
+
+VISUALS['inc-quota-surge'] = {
+  t: 'Quota aur maxSurge', scene: {
+    nodes: [
+      { id: 'deploy', col: 0, row: 0, icon: '🚀', label: 'Deployment ledger' },
+      { id: 'rs', col: 1, row: 0, icon: '📋', label: 'Nayi ReplicaSet' },
+      { id: 'quota', col: 2, row: 0, icon: '🧮', label: 'Quota 600m' },
+    ],
+    steps: [
+      { from: 'deploy', to: 'rs', label: '1 extra Pod', say: 'maxSurge 25%: pehle ek extra (chautha) Pod banana hai.', tone: 'info' },
+      { from: 'rs', to: 'quota', label: '800m > 600m', say: '3 × 200m = 600m pehle se use hai. Chauthe Pod ki jagah nahi. FailedCreate.', tone: 'bad' },
+      { from: 'deploy', to: 'rs', label: 'pehle 1 hatao', say: 'maxSurge 0, maxUnavailable 1: pehle ek purana Pod hatta hai, phir naya banta hai. Quota 600m hi raha.', tone: 'good' },
+    ],
+  },
+};
+
+VISUALS['inc-pid1-sigterm'] = {
+  t: 'SIGTERM ka raasta', scene: {
+    nodes: [
+      { id: 'kubelet', col: 0, row: 0, icon: '⚙️', label: 'kubelet' },
+      { id: 'shell', col: 1, row: 0, icon: '🐚', label: 'PID 1: sh -c' },
+      { id: 'worker', col: 2, row: 0, icon: '📨', label: 'worker.sh' },
+    ],
+    steps: [
+      { from: 'kubelet', to: 'shell', label: 'SIGTERM', say: 'Pod band karte waqt kubelet SIGTERM sirf PID 1 ko bhejta hai.', tone: 'info' },
+      { from: 'shell', to: 'worker', label: 'kuch nahi', say: 'Shell signal aage nahi bhejta. 30 second baad SIGKILL aata hai, aur chalu job kat jaata hai.', tone: 'bad' },
+      { from: 'shell', to: 'worker', label: 'exec', say: 'exec se shell khud worker ban jaata hai. SIGTERM seedha worker ko milta hai: job poora, 1 second mein band.', tone: 'good' },
+    ],
+  },
+};
+
+VISUALS['inc-spread-taint'] = {
+  t: 'Spread ki ginti', scene: {
+    nodes: [
+      { id: 'cp', col: 0, row: 0, icon: '🏛️', label: 'control-plane' },
+      { id: 'sched', col: 1, row: 0, icon: '🧭', label: 'Scheduler' },
+      { id: 'workers', col: 2, row: 0, icon: '🖥️', label: '2 workers' },
+    ],
+    steps: [
+      { from: 'sched', to: 'workers', label: '1 + 1', say: 'Do Pods dono workers par hain. Teesra kisi bhi worker par jaaye, wahan 2 ho jaate hain.', tone: 'info' },
+      { from: 'sched', to: 'cp', label: 'ginti: 0', say: 'Default Ignore: control-plane bhi ginti mein, 0 Pods ke saath. Skew 2 ho jaata. Aur wahan taint hai. Pod Pending.', tone: 'bad' },
+      { from: 'sched', to: 'workers', label: 'Honor', say: 'nodeTaintsPolicy Honor: sirf workers gine jaate hain. 2 aur 1, skew 1. Teesra Pod chal gaya.', tone: 'good' },
+    ],
+  },
+};
+
+VISUALS['inc-ns-finalizer'] = {
+  t: 'Finalizer ka maalik', scene: {
+    nodes: [
+      { id: 'ns', col: 0, row: 0, icon: '📁', label: 'payments-old' },
+      { id: 'report', col: 1, row: 0, icon: '📄', label: 'q3-report' },
+      { id: 'op', col: 2, row: 0, icon: '🤖', label: 'report-operator' },
+    ],
+    steps: [
+      { from: 'ns', to: 'report', label: 'delete', say: 'Namespace delete hua. Andar ki report par finalizer s3-cleanup laga hai.', tone: 'info' },
+      { from: 'report', to: 'op', label: '0 replicas', say: 'Finalizer hatana operator ka kaam hai. Operator band tha. Report atki, aur namespace bhi.', tone: 'bad' },
+      { from: 'op', to: 'report', label: 'S3 saaf', say: 'Operator chala: S3 ki Q3 files saaf ki, phir finalizer hataya. Report gayi, namespace bhi.', tone: 'good' },
+    ],
+  },
+};

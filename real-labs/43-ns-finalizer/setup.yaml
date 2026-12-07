@@ -1,0 +1,152 @@
+# Lab 43 · Namespace hatta hi nahi
+# CRD + operator + S3 bucket (lab mein ek ConfigMap) + purana namespace.
+# Report alag file (report.yaml) mein hai: CRD taiyaar hone ke baad hi ban sakti hai. Isliye ./setup.sh chalao.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: reports.chaipay.io
+spec:
+  group: chaipay.io
+  scope: Namespaced
+  names: {kind: Report, plural: reports, singular: report}
+  versions:
+  - name: v1
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        properties:
+          spec:
+            type: object
+            properties:
+              bucket: {type: string}
+              month: {type: string}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab43
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab43-old
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: old-config
+  namespace: lab43-old
+data:
+  region: ap-south-1
+---
+# Lab mein S3 bucket ki jagah yeh ConfigMap hai. Har value ek S3 file ka path hai.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: s3-chaipay-reports
+  namespace: lab43
+data:
+  2026-09.refunds: 2026-09/refunds.csv
+  2026-09.settlement: 2026-09/settlement.csv
+  2026-10.settlement: 2026-10/settlement.csv
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: report-operator
+  namespace: lab43
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: lab43-report-operator
+rules:
+- apiGroups: [chaipay.io]
+  resources: [reports]
+  verbs: [get, list, watch, patch, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: lab43-report-operator
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: lab43-report-operator}
+subjects:
+- {kind: ServiceAccount, name: report-operator, namespace: lab43}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: s3-bucket
+  namespace: lab43
+rules:
+- apiGroups: [""]
+  resources: [configmaps]
+  resourceNames: [s3-chaipay-reports]
+  verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: report-operator-s3
+  namespace: lab43
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: s3-bucket}
+subjects:
+- {kind: ServiceAccount, name: report-operator, namespace: lab43}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: report-operator
+  namespace: lab43
+data:
+  report_operator.py: |
+    import json, ssl, time, urllib.request
+    SA = '/var/run/secrets/kubernetes.io/serviceaccount/'
+    API = 'https://kubernetes.default.svc'
+    FIN = 'chaipay.io/s3-cleanup'
+    BUCKET = '/api/v1/namespaces/' + open(SA + 'namespace').read() + '/configmaps/s3-chaipay-reports'
+    ctx = ssl.create_default_context(cafile=SA + 'ca.crt')
+    def call(method, path, body=None):
+        req = urllib.request.Request(API + path, method=method, data=body and json.dumps(body).encode(),
+              headers={'Authorization': 'Bearer ' + open(SA + 'token').read(), 'Content-Type': 'application/merge-patch+json'})
+        return json.load(urllib.request.urlopen(req, context=ctx))
+    print('report-operator shuru: reports par nazar', flush=True)
+    while True:
+        for r in call('GET', '/apis/chaipay.io/v1/reports')['items']:
+            m, s = r['metadata'], r.get('spec', {})
+            if m.get('deletionTimestamp') and FIN in m.get('finalizers', []):
+                old = [k for k, v in (call('GET', BUCKET).get('data') or {}).items() if v.startswith(s.get('month', '?') + '/')]
+                if old:
+                    call('PATCH', BUCKET, {'data': {k: None for k in old}})
+                print(f"s3 cleanup: s3://{s.get('bucket')}/{s.get('month')}/ ke {len(old)} files delete kiye ({m['namespace']}/{m['name']})", flush=True)
+                call('PATCH', f"/apis/chaipay.io/v1/namespaces/{m['namespace']}/reports/{m['name']}",
+                     {'metadata': {'finalizers': [f for f in m['finalizers'] if f != FIN], 'resourceVersion': m['resourceVersion']}})
+                print(f"finalizer hataya: {m['namespace']}/{m['name']}", flush=True)
+        time.sleep(3)
+---
+# Kharcha bachane ke liye kisi ne operator 0 kar diya tha.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: report-operator
+  namespace: lab43
+spec:
+  replicas: 0
+  selector:
+    matchLabels: {app: report-operator}
+  template:
+    metadata:
+      labels: {app: report-operator}
+    spec:
+      serviceAccountName: report-operator
+      containers:
+      - name: operator
+        image: python:3.12-alpine
+        command: [python3, -u, /app/report_operator.py]
+        volumeMounts:
+        - {name: app, mountPath: /app}
+      volumes:
+      - name: app
+        configMap: {name: report-operator}

@@ -233,6 +233,10 @@ KG.yaml = (function () {
           i++;
           const nx = peek();
           out.push(nx && nx.ind > ind ? block(nx.ind) : null);
+        } else if (/^[|>][-+]?$/.test(r)) {
+          // "- |" → list item khud ek block scalar hai (jaise args mein multi-line script)
+          i++;
+          out.push(blockScalar(r, ind));
         } else if (isSeq(r) || (splitKey(r) && !(r[0] === '{' || r[0] === '['))) {
           // "- name: web" → item ek map hai jiska pehla key isi line par hai
           lines[i] = { ind: ind + off, text: r, raw: ln.raw, no: ln.no };

@@ -3,11 +3,10 @@
 **Simulator mein seekha, ab asli cluster par karo.** Har lab ek *toota hua* production scenario hai:
 tum diagnose karte ho, fix karte ho, aur `./verify.sh` batata hai ki sach mein theek hua — ❌ par **hint** milta hai, jawab nahi.
 
-> ✅ **31 mein se pehle 27 labs** ek asli 3-node **kind** cluster par chala ke test kiye gaye hain — broken state, beech ke fixes,
-> solution, aur `verify.sh` (fix se pehle ❌, baad mein ✅). Labs 20–23 (🚨 Prod Incidents) ka test: **2026-12-03**, labs 24–31: **2026-12-04**, labs 32–35: **2026-12-05**, labs 36–39: **2026-12-06** (har doosra sahi fix aur lubhaane wale galat fix bhi). Labs 01–19 ka aakhri poora test: **2026-11-24** — kind v0.33.0,
+> ✅ **Saare 43 labs** ek asli 3-node **kind** cluster par chala ke test kiye gaye hain — broken state, beech ke fixes,
+> solution, aur `verify.sh` (fix se pehle ❌, baad mein ✅). Labs 20–23 (🚨 Prod Incidents) ka test: **2026-12-03**, labs 24–31: **2026-12-04**, labs 32–35: **2026-12-05**, labs 36–39: **2026-12-06**, labs 40–43: **2026-12-07** (har doosra sahi fix aur lubhaane wale galat fix bhi). Labs 01–19 ka aakhri poora test: **2026-11-24** — kind v0.33.0,
 > Kubernetes v1.37.0, kubectl v1.37.2, Helm v4.3.2, Docker 29.1.3. (Lab 01–15 pehle Kubernetes v1.32 par bhi chale the.)
 
-Labs 28–31 ka kind test abhi baaki hai.
 
 ## ⚡ Setup (ek baar, ~3 min)
 
@@ -82,6 +81,10 @@ kubectl label node minikube-m03 gurukul/zone=zone-b disktype=ssd
 | 37 | [Policy lagi, receipts gayab](37-netpol-dns/) | Egress NetworkPolicy aur DNS | Dikkat naam (DNS) mein hai ya raaste mein? |
 | 38 | [Sale ka din, HPA so raha hai](38-hpa-unknown/) | HPA aur CPU request | TARGETS mein unknown kyun hai? |
 | 39 | [Permission mili, par galat reporter ko](39-rbac-subject/) | RBAC subject aur ServiceAccount | Role kis ServiceAccount ko mila hai? |
+| 40 | [Quota bhara, rollout atka](40-quota-surge/) | ResourceQuota aur maxSurge | Quota mein extra Pod ki jagah hai ya nahi? |
+| 41 | [Shell ne SIGTERM nigal liya](41-pid1-sigterm/) | PID 1, SIGTERM aur exec | Container mein signal kise milta hai? |
+| 42 | [Teesra Pod kahin fit nahi](42-spread-taint/) | Topology spread aur taints | Spread ki ginti mein kaunse nodes aate hain? |
+| 43 | [Namespace hatta hi nahi](43-ns-finalizer/) | Finalizer aur controller | Finalizer ka kaam kaun karta hai? |
 
 **Suggested order:** 01 → 02 → 03 → 04 → 05 (troubleshooting ki neev) · phir jo production mein chahiye.
 Lab 16–19 app ke **🛠️ Day-2 Ops** aur **🛡️ Security** tracks ke saath chalte hain — pehle woh level khelo, phir lab.

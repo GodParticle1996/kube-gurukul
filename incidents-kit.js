@@ -151,6 +151,11 @@
         if (!Number.isInteger(p?.port) || p.port < 1 || p.port > 65535) return invalid(`spec.ports[${i}].port: Invalid value: ${JSON.stringify(p?.port)}: must be between 1 and 65535, inclusive`);
       return '';
     }
+    // kind v1.37 (batch 6): maxSurge aur maxUnavailable dono 0 → rollout aage badh hi nahi sakta.
+    const ru = doc.spec?.strategy?.rollingUpdate;
+    // String value quotes ke saath aati hai: Invalid value: "0%" (kind capture).
+    if (doc.kind==='Deployment' && ru && [ru.maxSurge, ru.maxUnavailable].every(v => v === 0 || v === '0%' || v === '0'))
+      return invalid(`spec.strategy.rollingUpdate.maxUnavailable: Invalid value: ${typeof ru.maxUnavailable === 'string' ? '"' + ru.maxUnavailable + '"' : 0}: may not be 0 when \`maxSurge\` is 0`);
     if (doc.kind==='Deployment' && doc.spec?.strategy?.type==='Recreate' && doc.spec.strategy.rollingUpdate!=null)
       return invalid("spec.strategy.rollingUpdate: Forbidden: may not be specified when strategy `type` is 'Recreate'");
     const job = doc.kind === 'CronJob';
@@ -166,6 +171,9 @@
     if (ps.initContainers != null && !Array.isArray(ps.initContainers)) return invalid(`${prefix}.initContainers: expected an array`);
     const unknown = extra(ps, PODSPEC_KEYS);
     if (unknown) return strict(`${prefix}.${unknown}`);
+    for (const [i, t] of (ps.topologySpreadConstraints || []).entries())
+      if (t?.nodeTaintsPolicy != null && !['Honor','Ignore'].includes(t.nodeTaintsPolicy))
+        return invalid(`${prefix}.topologySpreadConstraints[${i}].nodeTaintsPolicy: Unsupported value: "${t.nodeTaintsPolicy}": supported values: "Honor", "Ignore"`);
     if(ps.nodeSelector!=null && (typeof ps.nodeSelector!=='object' || Array.isArray(ps.nodeSelector) || Object.values(ps.nodeSelector).some(x=>typeof x!=='string')))
       return invalid(prefix+'.nodeSelector: expected a map of labels');
     if(ps.tolerations!=null && (!Array.isArray(ps.tolerations) || ps.tolerations.some(t=>!t || typeof t!=='object')))
@@ -194,8 +202,7 @@
       const sub=extra(ru,doc.kind==='StatefulSet'?['partition','maxUnavailable']:['maxSurge','maxUnavailable']);
       if(sub)return strict(field+'.rollingUpdate.'+sub);
       if(ru?.partition!=null && (!Number.isInteger(ru.partition) || ru.partition<0))return invalid(field+'.rollingUpdate.partition: must be greater than or equal to 0');
-      if(doc.kind==='Deployment' && ['maxSurge','maxUnavailable'].every(k=>[0,'0%'].includes(ru?.[k])))
-        return invalid('spec.strategy.rollingUpdate.maxUnavailable: Invalid value: 0: may not be 0 when `maxSurge` is 0');
+      // maxSurge+maxUnavailable dono 0 wala check upar hai (string value quotes ke saath).
     }
     if (!job) {
       const want = JSON.stringify(original.spec.selector), got = JSON.stringify(doc.spec.selector);
@@ -694,8 +701,8 @@
         ...(unscheduled?[]:[`    Image ID:\t${waiting?'':repo+'@sha256:'+execId(image)}`]),
         `    Port:\t${(c.ports || []).map(x => x.containerPort + '/' + (x.protocol || 'TCP')).join(', ') || '<none>'}`,
         `    Host Port:\t${(c.ports || []).map(x => (x.hostPort ?? (spec.hostNetwork ? x.containerPort : 0)) + '/' + (x.protocol || 'TCP')).join(', ') || '<none>'}`);
-      if (c.command) L.push('    Command:', ...c.command.map(a => '      ' + a));
-      if (c.args) L.push('    Args:', ...c.args.map(a => '      ' + a));
+      if (c.command) L.push('    Command:', ...c.command.flatMap(a => String(a).split('\n').map(l => '      ' + l)));
+      if (c.args) L.push('    Args:', ...c.args.flatMap(a => String(a).split('\n').map(l => '      ' + l)));
       // init container chal ke khatam: Terminated/Completed (kind capture 2026-12-04)
       if (!unscheduled) L.push(...(init && !waiting ? ['    State:\tTerminated', '      Reason:\tCompleted', '      Exit Code:\t0',
           '      Started:\tFri, 04 Dec 2026 09:14:23 +0000', '      Finished:\tFri, 04 Dec 2026 09:14:23 +0000']
@@ -728,13 +735,22 @@
     const qos = all.every(([l, r]) => !Object.keys(r).length) ? 'BestEffort'
       : all.every(([l, r]) => l.cpu && l.memory && r.cpu === l.cpu && r.memory === l.memory) ? 'Guaranteed' : 'Burstable';
     const sel = Object.entries(spec.nodeSelector || {}).map(([k, v]) => k + '=' + v).join(',');
-    L.push(`QoS Class:\t${qos}`, `Node-Selectors:\t${sel || '<none>'}`, 'Tolerations:\tnode.kubernetes.io/not-ready:NoExecute op=Exists for 300s',
-      '\tnode.kubernetes.io/unreachable:NoExecute op=Exists for 300s');
+    // App ki apni tolerations pehle, phir Kubernetes ki default do (kind v1.37 format).
+    const own = (spec.tolerations || []).map(t => (t.key || '') + (t.operator === 'Exists' ? '' : '=' + (t.value || '')) + (t.effect ? ':' + t.effect : '') + (t.operator === 'Exists' ? ' op=Exists' : ''));
+    L.push(`QoS Class:\t${qos}`, `Node-Selectors:\t${sel || '<none>'}`, ...[...own, 'node.kubernetes.io/not-ready:NoExecute op=Exists for 300s',
+      'node.kubernetes.io/unreachable:NoExecute op=Exists for 300s'].map((t, i) => (i ? '\t' : 'Tolerations:\t') + t), ...spreadLines(spec, ''));
     const ev = o.events || [];
     if (!ev.length) return tabwrite([...L, 'Events:\t<none>']);
     return tabwrite(L) + '\nEvents:\n' + describeTable([['Type', 'Reason', 'Age', 'From', 'Message'], ['----', '------', '----', '----', '-------'], ...ev]);
   }
 
+  // "Topology Spread Constraints:" (kind v1.37, batch 6): KEY:WHEN when max skew N is exceeded for selector a=b.
+  // nodeTaintsPolicy / nodeAffinityPolicy describe mein nahi dikhte.
+  function spreadLines(spec, pad) {
+    return (spec.topologySpreadConstraints || []).map((t, i) => (i ? '\t' : pad + 'Topology Spread Constraints:\t') +
+      `${t.topologyKey}:${t.whenUnsatisfiable} when max skew ${t.maxSkew} is exceeded for selector ` +
+      (Object.entries(t.labelSelector?.matchLabels || {}).map(([k, v]) => k + '=' + v).join(',') || '<none>'));
+  }
   // Volume ki describe lines (Pod aur Deployment template dono mein same).
   function volumeLines(v) {
     if (v.emptyDir) return ["    Type:\tEmptyDir (a temporary directory that shares a pod's lifetime)", `    Medium:\t${v.emptyDir.medium || ''}`, `    SizeLimit:\t${v.emptyDir.sizeLimit || '<unset>'}`];
@@ -760,13 +776,14 @@
       `StrategyType:\t${type}`, `MinReadySeconds:\t${sp.minReadySeconds || 0}`];
     if (type === 'RollingUpdate') L.push(`RollingUpdateStrategy:\t${ru.maxUnavailable ?? '25%'} max unavailable, ${ru.maxSurge ?? '25%'} max surge`);
     L.push('Pod Template:', ...labelLines('  Labels:', sp.template.metadata?.labels));
+    if (ps.serviceAccountName) L.push(`  Service Account:\t${ps.serviceAccountName}`);   // kind v1.37 (batch 6)
     const groups = [...(ps.initContainers?.length ? [['  Init Containers:', ps.initContainers]] : []), ['  Containers:', ps.containers || []]];
     for (const [title, list] of groups) { L.push(title); for (const c of list) {
       const ports = (c.ports || []).map(x => x.containerPort + '/' + (x.protocol || 'TCP')).join(', ');
       const hostPorts = (c.ports || []).filter(x => x.hostPort).map(x => x.hostPort + '/' + (x.protocol || 'TCP')).join(', ');
       L.push(`   ${c.name}:`, `    Image:\t${c.image}`, `    Port:\t${ports || '<none>'}`, `    Host Port:\t${hostPorts || (ports ? '0/TCP' : '<none>')}`);
-      if (c.command) L.push('    Command:', ...c.command.map(a => '      ' + a));
-      if (c.args) L.push('    Args:', ...c.args.map(a => '      ' + a));
+      if (c.command) L.push('    Command:', ...c.command.flatMap(a => String(a).split('\n').map(l => '      ' + l)));
+      if (c.args) L.push('    Args:', ...c.args.flatMap(a => String(a).split('\n').map(l => '      ' + l)));
       const lim = c.resources?.limits || {}, req = c.resources?.requests || {};
       if (Object.keys(lim).length) L.push('    Limits:', ...Object.keys(lim).sort().map(k => `      ${k}:\t${lim[k]}`));
       if (Object.keys(req).length) L.push('    Requests:', ...Object.keys(req).sort().map(k => `      ${k}:\t${req[k]}`));
@@ -778,15 +795,22 @@
     } }
     const vols = ps.volumes || [];
     L.push(...(vols.length ? ['  Volumes:', ...vols.flatMap(v => [`   ${v.name}:`, ...volumeLines(v)])] : ['  Volumes:\t<none>']));
+    L.push(...spreadLines(ps, '  '));
     const sel = Object.entries(ps.nodeSelector || {}).map(([k, v]) => k + '=' + v).join(',');
     L.push(`  Node-Selectors:\t${sel || '<none>'}`, `  Tolerations:\t${(ps.tolerations || []).map(t => (t.key || '') + (t.operator === 'Exists' ? ' op=Exists' : '=' + (t.value || ''))).join(', ') || '<none>'}`);
     const cond = o.conditions || [['Available', 'True', 'MinimumReplicasAvailable'], ['Progressing', 'True', 'NewReplicaSetAvailable']];
     const rs = o.newRS || doc.metadata.name + '-' + podSuffix(doc.metadata.name).padEnd(10, 'b').slice(0, 10);
-    const head = tabwrite(L) + '\nConditions:\n' + describeTable([['Type', 'Status', 'Reason'], ['----', '------', '------'], ...cond], 4) + '\n';
-    const tail = [`OldReplicaSets:\t${o.oldRS || '<none>'}`, `NewReplicaSet:\t${rs} (${st.updated}/${st.updated} replicas created)`];
+    // Conditions ki pehli column aur OldReplicaSets/NewReplicaSet ek hi tabwriter block hain: width = max(type + 5, 17).
+    // (kind v1.37: "  ReplicaFailure   True" aur "OldReplicaSets:    ledger-…" dono 19 par — batch 6 capture)
+    const rows = [['Type', 'Status', 'Reason'], ['----', '------', '------'], ...cond];
+    const typeW = Math.max(17, ...cond.map(r => r[0].length + 5)), statusW = Math.max(...rows.map(r => r[1].length)) + 2;
+    const head = tabwrite(L) + '\nConditions:\n' + rows.map(r => ('  ' + r[0]).padEnd(typeW) + r[1].padEnd(statusW) + r[2]).join('\n') + '\n';
+    const tail = [['OldReplicaSets:', o.oldRS || '<none>'], ['NewReplicaSet:', `${rs} (${o.newCount || st.updated + '/' + st.updated} replicas created)`]];
     const ev = o.events || [];
-    if (!ev.length) return head + tabwrite([...tail, 'Events:\t<none>']);
-    return head + tabwrite(tail) + '\nEvents:\n' + describeTable([['Type', 'Reason', 'Age', 'From', 'Message'], ['----', '------', '----', '----', '-------'], ...ev]);
+    if (!ev.length) tail.push(['Events:', '<none>']);
+    const tailText = tail.map(([a, b]) => a.padEnd(typeW) + b).join('\n');
+    if (!ev.length) return head + tailText;
+    return head + tailText + '\nEvents:\n' + describeTable([['Type', 'Reason', 'Age', 'From', 'Message'], ['----', '------', '----', '----', '-------'], ...ev]);
   }
 
   /* dfOut(rows, human) → busybox df (python:3.12-alpine, curlimages/curl). Format kind v1.37 capture se:
@@ -890,8 +914,21 @@
       metadata:{name,labels:{'kubernetes.io/hostname':name,...(i?{'gurukul/zone':i===1?'zone-a':'zone-b'}:{'node-role.kubernetes.io/control-plane':''}),...(i===2?{disktype:'ssd'}:{})}},
       spec:i?{}:{taints:[{key:'node-role.kubernetes.io/control-plane',effect:'NoSchedule'}]},age}));
   }
+  // kind v1.37 (batch 6): describe node ka upar wala hissa, Unschedulable tak. Neeche ka hissa (Lease, Conditions,
+  // Capacity, System Info, Pods) chhota kiya — usme kernel/ID jaisi machine ki baatein hain.
+  function describeNode(d) {
+    const l={'beta.kubernetes.io/arch':'amd64','beta.kubernetes.io/os':'linux','kubernetes.io/arch':'amd64','kubernetes.io/os':'linux',...d.metadata.labels};
+    if(l['node-role.kubernetes.io/control-plane']!=null)l['node.kubernetes.io/exclude-from-external-load-balancers']='';
+    const labels=Object.keys(l).sort().map(k=>k+'='+l[k]), pad='                    ';
+    const taints=(d.spec.taints||[]).map(t=>t.key+(t.value?'='+t.value:'')+':'+t.effect);
+    return ['Name:               '+d.metadata.name,'Roles:              '+(d.spec.taints?.some(t=>t.key==='node-role.kubernetes.io/control-plane')||l['node-role.kubernetes.io/control-plane']!=null?'control-plane':'<none>'),
+      'Labels:             '+labels.join('\n'+pad),
+      'Annotations:        node.alpha.kubernetes.io/ttl: 0\n'+pad+'volumes.kubernetes.io/controller-managed-attach-detach: true',
+      'CreationTimestamp:  Thu, 03 Dec 2026 17:56:03 +0000','Taints:             '+(taints.join('\n'+pad)||'<none>'),'Unschedulable:      false',
+      '(baaki hissa — Conditions, Capacity, Pods — yahan chhota kiya)'].join('\n');
+  }
   function nodeView(observe) {
-    return resourceView({aliases:'(?:nodes?|no)',resource:'nodes',global:true,unavailable:(c,verb,mode)=>mode==='wide'?'Worker ki zone aur role ke liye kubectl get nodes -L gurukul/zone chalao.':'',objects:c=>c.nodes,columns:w=>['NAME','STATUS','ROLES','AGE','VERSION',...(w?['INTERNAL-IP']:[])],
+    return resourceView({aliases:'(?:nodes?|no)',resource:'nodes',global:true,describe:d=>describeNode(d),unavailable:(c,verb,mode)=>mode==='wide'?'Worker ki zone aur role ke liye kubectl get nodes -L gurukul/zone chalao.':'',objects:c=>c.nodes,columns:w=>['NAME','STATUS','ROLES','AGE','VERSION',...(w?['INTERNAL-IP']:[])],
       cells:(d,w)=>[d.metadata.name,'Ready',d.spec.taints?'control-plane':'<none>',d.age,'v1.37.0',...(w?[nodeIPs[d.metadata.name]]:[])],observe});
   }
   function eligibleNodes(c) {
@@ -1078,7 +1115,7 @@ Events:
     sync(cluster,'initial');
     function read(s){return s.cluster.deleted?notFound(doc.kind.toLowerCase()+'s.apps',name):null;}
     return mission({...o,resource,cluster,manageDeletion:true,onInstall:(s)=>sync(s.cluster,'apply'),
-      reads:[controllerView({kind:doc.kind,status:o.status,age:o.age,describe:o.describe,observe:o.controllerEvidence}),
+      reads:[...(o.preReads||[]),controllerView({kind:doc.kind,status:o.status,age:o.age,describe:o.describe,observe:o.controllerEvidence}),
         nodeView(o.nodeEvidence),workloadPods(o.specFor || ((c)=>podSpec(c.manifest)),o.podOptions || (()=>({})),o.podEvidence,o.podUnavailable),
         ...o.reads],
       writes:install=>{

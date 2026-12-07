@@ -1,0 +1,34 @@
+# CI ki release: ledger v2. Fix isi file mein karo, phir: kubectl apply -f ledger.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ledger
+  namespace: lab40
+spec:
+  replicas: 3
+  progressDeadlineSeconds: 60
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+  selector:
+    matchLabels:
+      app: ledger
+  template:
+    metadata:
+      labels:
+        app: ledger
+    spec:
+      containers:
+      - name: ledger
+        image: nginx:1.27-alpine
+        env:
+        - name: LEDGER_VERSION
+          value: v2
+        resources:
+          requests:
+            cpu: 200m
+            memory: 64Mi
+          limits:
+            memory: 64Mi

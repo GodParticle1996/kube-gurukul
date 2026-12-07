@@ -1,0 +1,224 @@
+{
+  "inc-quota-surge|t0": [
+    "kubectl get deploy ledger",
+    "kubectl rollout status deploy/ledger",
+    "kubectl get rs",
+    "kubectl describe rs ledger-f7584cbf8",
+    "kubectl get events",
+    "kubectl describe quota payments-quota",
+    "kubectl delete pod ledger-666c54bd7f-68g5j",
+    "kubectl get rs",
+    {
+      "edit": "ledger.yaml",
+      "change": [
+        [
+          "maxSurge: 25%\n      maxUnavailable: 25%",
+          "maxSurge: 0\n      maxUnavailable: 0"
+        ]
+      ]
+    },
+    "kubectl apply -f ledger.yaml",
+    {
+      "edit": "ledger.yaml",
+      "change": [
+        [
+          "maxSurge: 0\n      maxUnavailable: 0",
+          "maxSurge: \"0%\"\n      maxUnavailable: \"0%\""
+        ]
+      ]
+    },
+    "kubectl apply -f ledger.yaml",
+    {
+      "edit": "ledger.yaml",
+      "change": [
+        [
+          "maxSurge: \"0%\"\n      maxUnavailable: \"0%\"",
+          "maxSurge: 25%\n      maxUnavailable: 25%"
+        ]
+      ]
+    },
+    "kubectl rollout undo deploy/ledger",
+    "kubectl exec deploy/ledger -- printenv LEDGER_VERSION",
+    "kubectl rollout status deploy/ledger",
+    "kubectl apply -f ledger.yaml",
+    "kubectl get rs",
+    {
+      "edit": "ledger.yaml",
+      "change": [
+        [
+          "maxSurge: 25%\n      maxUnavailable: 25%",
+          "maxSurge: 0\n      maxUnavailable: 1"
+        ]
+      ]
+    },
+    "kubectl apply -f ledger.yaml",
+    "kubectl describe deploy ledger",
+    "kubectl get events",
+    "kubectl rollout status deploy/ledger"
+  ],
+  "inc-spread-taint|t0": [
+    "kubectl get pods -o wide",
+    "kubectl describe pod fraud-check-546cf648dc-8q22q",
+    "kubectl describe node gurukul-control-plane",
+    "kubectl delete pod fraud-check-546cf648dc-8q22q",
+    "kubectl get pods -o wide",
+    {
+      "edit": "fraud-check.yaml",
+      "change": [
+        [
+          "            cpu: 50m\n            memory: 32Mi\n",
+          "            cpu: 50m\n            memory: 32Mi\n      tolerations:\n      - key: node-role.kubernetes.io/control-plane\n        operator: Exists\n        effect: NoSchedule\n"
+        ]
+      ]
+    },
+    "kubectl apply -f fraud-check.yaml",
+    "kubectl get pods -o wide",
+    {
+      "edit": "fraud-check.yaml",
+      "change": [
+        [
+          "      tolerations:\n      - key: node-role.kubernetes.io/control-plane\n        operator: Exists\n        effect: NoSchedule\n",
+          ""
+        ]
+      ]
+    },
+    "kubectl apply -f fraud-check.yaml",
+    "kubectl taint nodes gurukul-control-plane node-role.kubernetes.io/control-plane:NoSchedule-",
+    "kubectl get pods -o wide",
+    "kubectl taint nodes gurukul-control-plane node-role.kubernetes.io/control-plane:NoSchedule",
+    {
+      "edit": "fraud-check.yaml",
+      "change": [
+        [
+          "maxSkew: 1",
+          "maxSkew: 2"
+        ]
+      ]
+    },
+    "kubectl apply -f fraud-check.yaml",
+    "kubectl get pods -o wide",
+    {
+      "edit": "fraud-check.yaml",
+      "change": [
+        [
+          "maxSkew: 2",
+          "maxSkew: 1"
+        ]
+      ]
+    },
+    {
+      "edit": "fraud-check.yaml",
+      "change": [
+        [
+          "whenUnsatisfiable: DoNotSchedule",
+          "whenUnsatisfiable: DoNotSchedule\n        nodeTaintsPolicy: honor"
+        ]
+      ]
+    },
+    "kubectl apply -f fraud-check.yaml",
+    {
+      "edit": "fraud-check.yaml",
+      "change": [
+        [
+          "nodeTaintsPolicy: honor",
+          "nodeTaintsPolicy: Honor"
+        ]
+      ]
+    },
+    "kubectl apply -f fraud-check.yaml",
+    "kubectl get nodes -o custom-columns=NAME:.metadata.name,TAINTS:.spec.taints",
+    "kubectl rollout status deploy/fraud-check",
+    "kubectl get pods -o wide"
+  ],
+  "inc-ns-finalizer|t0": [
+    "kubectl get ns",
+    "kubectl delete ns payments-old",
+    "kubectl get all -n payments-old",
+    "kubectl patch ns payments-old -p '{\"spec\":{\"finalizers\":[]}}'",
+    "kubectl get ns payments-old -o yaml",
+    "kubectl create configmap x -n payments-old --from-literal=a=b",
+    "kubectl get reports",
+    "kubectl get reports -A",
+    "kubectl delete report q3-report -n payments-old",
+    "kubectl logs deploy/report-operator",
+    "kubectl get deploy",
+    "kubectl patch report q3-report -n payments-old --type=merge -p '{\"metadata\":{\"finalizers\":null}}'",
+    "kubectl get ns payments-old",
+    "kubectl get reports -A",
+    "./s3-ls.sh",
+    "kubectl scale deploy report-operator --replicas=1",
+    "kubectl logs deploy/report-operator",
+    "./s3-ls.sh",
+    "./s3-rm.sh",
+    "./s3-rm.sh 2026-09",
+    "./s3-rm.sh 2026-09",
+    "./s3-ls.sh"
+  ],
+  "inc-pid1-sigterm|t0": [
+    "kubectl get pods",
+    "kubectl logs deploy/notify --tail=3",
+    "kubectl logs deploy/notify --previous",
+    "./shutdown-test.sh",
+    "kubectl get events",
+    {
+      "edit": "notify.yaml",
+      "change": [
+        [
+          "      containers:\n",
+          "      terminationGracePeriodSeconds: 45\n      containers:\n"
+        ]
+      ]
+    },
+    "kubectl apply -f notify.yaml",
+    "kubectl rollout status deploy/notify",
+    "./shutdown-test.sh",
+    {
+      "edit": "notify.yaml",
+      "change": [
+        [
+          "      terminationGracePeriodSeconds: 45\n",
+          ""
+        ],
+        [
+          "        volumeMounts:\n",
+          "        lifecycle:\n          preStop:\n            exec:\n              command: [\"sleep\", \"5\"]\n        volumeMounts:\n"
+        ]
+      ]
+    },
+    "kubectl apply -f notify.yaml",
+    "./shutdown-test.sh",
+    {
+      "edit": "notify.yaml",
+      "change": [
+        [
+          "        lifecycle:\n          preStop:\n            exec:\n              command: [\"sleep\", \"5\"]\n",
+          ""
+        ],
+        [
+          "          echo \"notify worker band\"\n",
+          ""
+        ]
+      ]
+    },
+    "kubectl apply -f notify.yaml",
+    "./shutdown-test.sh",
+    "kubectl exec deploy/notify -- kill -TERM 1",
+    "kubectl get pods",
+    "kubectl exec deploy/notify -- ps",
+    "kubectl exec deploy/notify -- cat /proc/1/cmdline",
+    {
+      "edit": "notify.yaml",
+      "change": [
+        [
+          "          sh /app/worker.sh\n",
+          "          exec sh /app/worker.sh\n          echo \"notify worker band\"\n"
+        ]
+      ]
+    },
+    "kubectl apply -f notify.yaml",
+    "kubectl exec deploy/notify -- kill -TERM 1",
+    "kubectl get pods",
+    "kubectl logs deploy/notify --previous",
+    "./shutdown-test.sh"
+  ]
+}

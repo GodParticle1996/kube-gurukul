@@ -1,0 +1,50 @@
+# Lab 40 · Quota bhara, rollout atka
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab40
+---
+# Platform team ka quota: poore namespace mein CPU requests kul 600m tak.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: payments-quota
+  namespace: lab40
+spec:
+  hard:
+    requests.cpu: 600m
+---
+# Abhi chal raha ledger v1. Release (v2) ledger.yaml mein hai.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ledger
+  namespace: lab40
+spec:
+  replicas: 3
+  progressDeadlineSeconds: 60
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+  selector:
+    matchLabels:
+      app: ledger
+  template:
+    metadata:
+      labels:
+        app: ledger
+    spec:
+      containers:
+      - name: ledger
+        image: nginx:1.27-alpine
+        env:
+        - name: LEDGER_VERSION
+          value: v1
+        resources:
+          requests:
+            cpu: 200m
+            memory: 64Mi
+          limits:
+            memory: 64Mi

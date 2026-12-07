@@ -834,13 +834,16 @@ KG.renderers.terminal = function renderTerminal(stage, arena, onDone) {
 
     let toks = norm.split(' ');
     // node par script: bash fix.sh / sh fix.sh / ./fix.sh — kubectl se alag, API down ho tab bhi chalti hai
-    const script = /^(bash|sh)$/.test(toks[0]) && toks.length === 2 ? toks[1] : (toks.length === 1 && /^\.\/\S+$/.test(toks[0]) ? toks[0] : null);
+    // Script ke baad ke words arguments hain (jaise ./s3-rm.sh 2026-09). Jo script inhe nahi padhti, use farak nahi padta.
+    const viaShell = /^(bash|sh)$/.test(toks[0]) && toks.length >= 2 && /\.sh$/.test(toks[1]);
+    const script = viaShell ? toks[1] : (/^\.\/\S+$/.test(toks[0]) ? toks[0] : null);
+    const scriptArgs = toks.slice(viaShell ? 2 : 1);
     if (script) {
       const fname = script.replace(/^\.\//, '');
       const f = sim.files[fname];
       if (!f) { print('err', `${toks[0] === fname ? 'bash' : toks[0]}: ${fname}: No such file or directory ('ls' se files dekho)`); return; }
       if (!/\.sh$/.test(fname)) { print('err', `${fname}: line 1: apiVersion:: command not found — yeh YAML hai, script nahi. Lagane ke liye: kubectl apply -f ${fname}`); return; }
-      const msg = f.apply(sim);
+      const msg = f.apply(sim, undefined, undefined, scriptArgs);
       print('ok', msg || `${fname} chal gayi`);
       return;
     }

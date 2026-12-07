@@ -1,0 +1,33 @@
+{
+  "inc-quota-surge|t0": [
+    "kubectl describe rs ledger-f7584cbf8",
+    "kubectl describe quota payments-quota",
+    {
+      "edit": "ledger.yaml",
+      "change": [
+        [
+          "maxSurge: 25%\n      maxUnavailable: 25%",
+          "maxSurge: 0\n      maxUnavailable: 34%"
+        ]
+      ]
+    },
+    "kubectl apply -f ledger.yaml",
+    "kubectl rollout status deploy/ledger"
+  ],
+  "inc-pid1-sigterm|t0": [
+    "./shutdown-test.sh",
+    "kubectl exec deploy/notify -- ps",
+    {
+      "edit": "notify.yaml",
+      "change": [
+        [
+          "          sh /app/worker.sh\n",
+          "          sh /app/worker.sh &\n          W=$!\n          trap \"kill -TERM $W\" TERM\n          wait $W\n          wait $W\n"
+        ]
+      ]
+    },
+    "kubectl apply -f notify.yaml",
+    "kubectl exec deploy/notify -- ps",
+    "./shutdown-test.sh"
+  ]
+}

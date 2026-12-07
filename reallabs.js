@@ -124,6 +124,21 @@ kubectl delete ns lab14 lab14-legacy --ignore-not-found` },
     concept: 'HPA aur CPU request', decision: 'TARGETS mein unknown kyun hai?', levels: ['inc-hpa-unknown'], trees: [] },
   { id: '39-rbac-subject', num: '39', icon: '🪪', title: 'Permission mili, par galat reporter ko', mins: 10,
     concept: 'RBAC subject aur ServiceAccount', decision: 'Role kis ServiceAccount ko mila hai?', levels: ['inc-rbac-subject'], trees: [] },
+  { id: '40-quota-surge', num: '40', icon: '🧮', title: 'Quota bhara, rollout atka', mins: 12,
+    concept: 'ResourceQuota aur maxSurge', decision: 'Quota mein extra Pod ki jagah hai ya nahi?', levels: ['inc-quota-surge'], trees: [],
+    start: './setup.sh                 # v1 chalao, phir CI ki v2 release' },
+  { id: '41-pid1-sigterm', num: '41', icon: '📴', title: 'Shell ne SIGTERM nigal liya', mins: 12,
+    concept: 'PID 1, SIGTERM aur exec', decision: 'Container mein signal kise milta hai?', levels: ['inc-pid1-sigterm'], trees: [] },
+  { id: '42-spread-taint', num: '42', icon: '🧲', title: 'Teesra Pod kahin fit nahi', mins: 10,
+    concept: 'Topology spread aur taints', decision: 'Spread ki ginti mein kaunse nodes aate hain?', levels: ['inc-spread-taint'], trees: [] },
+  { id: '43-ns-finalizer', num: '43', icon: '🧹', title: 'Namespace hatta hi nahi', mins: 15,
+    concept: 'Finalizer aur controller', decision: 'Finalizer ka kaam kaun karta hai?', levels: ['inc-ns-finalizer'], trees: [],
+    start: './setup.sh                 # CRD, operator (0 replicas) aur report; phir lab43-old delete',
+    cleanup: `# report atki ho toh pehle uska finalizer hatao
+kubectl -n lab43-old patch report q3-report --type=merge -p '{"metadata":{"finalizers":null}}' 2>/dev/null
+kubectl delete ns lab43 lab43-old --ignore-not-found
+kubectl delete clusterrolebinding,clusterrole lab43-report-operator --ignore-not-found
+kubectl delete crd reports.chaipay.io --ignore-not-found` },
 ];
 
 KG.realLabsForLevel = levelId => KG.realLabs.filter(l => (l.levels || []).includes(levelId));
@@ -173,7 +188,7 @@ KG.realLabsForLevel = levelId => KG.realLabs.filter(l => (l.levels || []).includ
       <p>Simulator mein seekha, ab <b>kind</b> cluster par karo. Har lab ek toota hua production scenario hai —
       tum diagnose + fix karte ho, aur <code>./verify.sh</code> batata hai sach mein theek hua ya nahi
       (❌ par <b>hint</b>, jawab nahi). ${KG.realLabs.filter(l => !l.untested).length} labs asli 3-node kind cluster par test kiye gaye hain
-      (labs 01–19: 2026-11-24, labs 20–23: 2026-12-03, labs 24–31: 2026-12-04, labs 32–35: 2026-12-05, labs 36–39: 2026-12-06 — Kubernetes v1.37, Helm 4).${KG.realLabs.some(l => l.untested) ? ' <b>🧪 Naya</b> likhe labs jo abhi test nahi hue, unke card par yeh saaf likha hai.' : ''}</p>
+      (labs 01–19: 2026-11-24, labs 20–23: 2026-12-03, labs 24–31: 2026-12-04, labs 32–35: 2026-12-05, labs 36–39: 2026-12-06, labs 40–43: 2026-12-07 — Kubernetes v1.37, Helm 4).${KG.realLabs.some(l => l.untested) ? ' <b>🧪 Naya</b> likhe labs jo abhi test nahi hue, unke card par yeh saaf likha hai.' : ''}</p>
       <div class="dd-how"><span>✅ ${done.length}/${KG.realLabs.length} labs ho gaye</span><span>⏱️ har lab 10–25 min</span><span>🧠 ek baar mein ek lab</span></div>`));
 
     wrap.appendChild(cmdBlock('⚡ Ek baar ka setup (Docker + kind + kubectl chahiye)', 'cd kube-gurukul/real-labs\n./setup.sh            # 3-node kind cluster + metrics-server\nkubectl get nodes'));

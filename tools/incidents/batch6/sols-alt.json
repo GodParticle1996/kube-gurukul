@@ -1,0 +1,54 @@
+{
+  "inc-quota-surge|t0": [
+    "kubectl describe rs ledger-f7584cbf8",
+    "kubectl describe quota payments-quota",
+    "kubectl patch deploy ledger --type=merge -p '{\"spec\":{\"strategy\":{\"rollingUpdate\":{\"maxSurge\":0,\"maxUnavailable\":1}}}}'",
+    "kubectl rollout status deploy/ledger"
+  ],
+  "inc-pid1-sigterm|t0": [
+    "./shutdown-test.sh",
+    "kubectl exec deploy/notify -- ps aux",
+    {
+      "edit": "notify.yaml",
+      "change": [
+        [
+          "        command: [\"sh\", \"-c\"]\n        args:\n        - |\n          echo \"notify v7 start\"\n          sh /app/worker.sh\n          echo \"notify worker band\"\n",
+          "        command: [\"sh\", \"/app/worker.sh\"]\n"
+        ]
+      ]
+    },
+    "kubectl apply -f notify.yaml",
+    "kubectl exec deploy/notify -- ps",
+    "./shutdown-test.sh"
+  ],
+  "inc-spread-taint|t0": [
+    "kubectl describe pod fraud-check-546cf648dc-8q22q",
+    "kubectl describe node gurukul-control-plane",
+    {
+      "edit": "fraud-check.yaml",
+      "change": [
+        [
+          "      containers:\n",
+          "      affinity:\n        nodeAffinity:\n          requiredDuringSchedulingIgnoredDuringExecution:\n            nodeSelectorTerms:\n            - matchExpressions:\n              - key: node-role.kubernetes.io/control-plane\n                operator: DoesNotExist\n      containers:\n"
+        ]
+      ]
+    },
+    "kubectl apply -f fraud-check.yaml",
+    "kubectl get pods -o wide"
+  ],
+  "inc-ns-finalizer|t0": [
+    "kubectl get ns payments-old -o yaml",
+    "kubectl get deploy",
+    {
+      "edit": "report-operator.yaml",
+      "change": [
+        [
+          "replicas: 0",
+          "replicas: 1"
+        ]
+      ]
+    },
+    "kubectl apply -f report-operator.yaml",
+    "./s3-ls.sh"
+  ]
+}

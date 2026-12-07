@@ -1,0 +1,11 @@
+# Q3 ki report. Finalizer kehta hai: delete se pehle S3 ki files saaf karo.
+apiVersion: chaipay.io/v1
+kind: Report
+metadata:
+  name: q3-report
+  namespace: lab43-old
+  finalizers:
+  - chaipay.io/s3-cleanup
+spec:
+  bucket: chaipay-reports
+  month: "2026-09"

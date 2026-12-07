@@ -1,0 +1,56 @@
+# Lab 41 · Shell ne SIGTERM nigal liya
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab41
+---
+# Worker ka script. Isme SIGTERM ka handler hai: chalu job poora karke band hota hai.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: notify-worker
+  namespace: lab41
+data:
+  worker.sh: |
+    J=1; STOP=0
+    trap 'echo "SIGTERM mila: job $J poori karke band"; STOP=1' TERM
+    echo "notify worker shuru"
+    while true; do
+      echo "job $J: SMS bhej raha"
+      sleep 4
+      echo "job $J: done"
+      [ "$STOP" = 1 ] && exit 0
+      J=$((J+1))
+    done
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notify
+  namespace: lab41
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: notify
+  template:
+    metadata:
+      labels:
+        app: notify
+    spec:
+      containers:
+      - name: notify
+        image: busybox:1.36
+        command: ["sh", "-c"]
+        args:
+        - |
+          echo "notify v7 start"
+          sh /app/worker.sh
+          echo "notify worker band"
+        volumeMounts:
+        - name: app
+          mountPath: /app
+      volumes:
+      - name: app
+        configMap:
+          name: notify-worker

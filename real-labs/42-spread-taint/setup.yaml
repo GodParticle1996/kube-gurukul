@@ -1,0 +1,36 @@
+# Lab 42 · Teesra Pod kahin fit nahi
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab42
+---
+# Rule: kisi node par doosre se 1 se zyada Pod nahi. Fix isi file mein karo, phir dobara apply.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fraud-check
+  namespace: lab42
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: fraud-check
+  template:
+    metadata:
+      labels:
+        app: fraud-check
+    spec:
+      topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: DoNotSchedule
+        labelSelector:
+          matchLabels:
+            app: fraud-check
+      containers:
+      - name: fraud-check
+        image: nginx:1.27-alpine
+        resources:
+          requests:
+            cpu: 50m
+            memory: 32Mi

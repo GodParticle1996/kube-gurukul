@@ -1,0 +1,106 @@
+{
+ "inc-rbac-subject|t0": [
+  "kubectl get pods",
+  "kubectl logs deploy/reporter --tail=2",
+  "kubectl get pods --as=system:serviceaccount:payments:reporter",
+  "kubectl auth can-i --list --as=system:serviceaccount:payments:reporter",
+  "kubectl get rolebinding reporter-pods -o wide",
+  "kubectl patch rolebinding reporter-pods --type=json -p='[{\"op\":\"replace\",\"path\":\"/roleRef/name\",\"value\":\"view\"}]'",
+  "kubectl rollout restart deploy/reporter",
+  "kubectl logs deploy/reporter --tail=1",
+  "kubectl -n default create sa reporter",
+  "kubectl logs deploy/reporter --tail=1",
+  "kubectl -n default delete sa reporter",
+  "kubectl create clusterrolebinding reporter-admin --clusterrole=cluster-admin --serviceaccount=payments:reporter",
+  "kubectl logs deploy/reporter --tail=1",
+  "kubectl auth can-i get secrets --as=system:serviceaccount:payments:reporter",
+  "kubectl auth can-i delete deployments -A --as=system:serviceaccount:payments:reporter",
+  "kubectl delete clusterrolebinding reporter-admin",
+  "kubectl logs deploy/reporter --tail=1",
+  "kubectl describe rolebinding reporter-pods",
+  "kubectl patch rolebinding reporter-pods --type=json -p='[{\"op\":\"replace\",\"path\":\"/subjects/0/namespace\",\"value\":\"payments\"}]'",
+  "kubectl auth can-i list pods --as=system:serviceaccount:payments:reporter",
+  "kubectl auth can-i get secrets --as=system:serviceaccount:payments:reporter",
+  "kubectl logs deploy/reporter --tail=2"
+ ],
+ "inc-hpa-unknown|t0": [
+  "kubectl get hpa",
+  "kubectl patch hpa pay-api -p '{\"spec\":{\"maxReplicas\":8}}'",
+  "./wait-hpa.sh",
+  "kubectl set resources deploy/pay-api -c pay-api --requests=cpu=200m",
+  "./wait-hpa.sh",
+  "kubectl describe hpa pay-api",
+  "kubectl rollout restart deploy/pay-api",
+  "./wait-hpa.sh",
+  "kubectl patch deploy pay-api --type=json -p='[{\"op\":\"remove\",\"path\":\"/spec/template/spec/containers/1\"}]'",
+  "./wait-hpa.sh",
+  "kubectl get deploy pay-api -o jsonpath='{.spec.template.spec.containers[*].name}'",
+  {
+   "edit": "pay-api.yaml",
+   "change": [
+    [
+     "        - while true; do sleep 10; done\n",
+     "        - while true; do sleep 10; done\n        resources:\n          requests:\n            cpu: 10m\n"
+    ]
+   ]
+  },
+  "kubectl apply -f pay-api.yaml",
+  "kubectl get hpa",
+  "./wait-hpa.sh"
+ ],
+ "inc-pdb-drain|t0": [
+  "kubectl get nodes",
+  "kubectl drain gurukul-worker",
+  "kubectl uncordon gurukul-worker",
+  "kubectl drain gurukul-worker --ignore-daemonsets --delete-emptydir-data --timeout=15s",
+  "kubectl get events --field-selector reason=EvictionBlocked",
+  "kubectl get nodes",
+  "kubectl uncordon gurukul-worker",
+  "kubectl get pdb",
+  "kubectl drain gurukul-worker --ignore-daemonsets --delete-emptydir-data --disable-eviction --timeout=60s",
+  "kubectl get pods -o wide",
+  "kubectl uncordon gurukul-worker",
+  "kubectl patch pdb ledger --type=json -p='[{\"op\":\"add\",\"path\":\"/spec/maxUnavailable\",\"value\":1}]'",
+  "kubectl patch pdb ledger --type=json -p='[{\"op\":\"remove\",\"path\":\"/spec/minAvailable\"},{\"op\":\"add\",\"path\":\"/spec/maxUnavailable\",\"value\":1}]'",
+  "kubectl describe pdb ledger",
+  "kubectl drain gurukul-worker --ignore-daemonsets --delete-emptydir-data --timeout=60s",
+  "kubectl uncordon gurukul-worker",
+  "kubectl patch pdb ledger --type=json -p='[{\"op\":\"remove\",\"path\":\"/spec/maxUnavailable\"},{\"op\":\"add\",\"path\":\"/spec/minAvailable\",\"value\":1}]'",
+  "kubectl rollout restart deploy/ledger",
+  "kubectl get pods -o wide",
+  "kubectl scale deploy/ledger --replicas=2",
+  "kubectl get pdb",
+  "kubectl drain gurukul-worker --ignore-daemonsets --delete-emptydir-data --timeout=90s",
+  "kubectl get nodes",
+  "kubectl uncordon gurukul-worker"
+ ],
+ "inc-netpol-dns|t0": [
+  "kubectl logs deploy/notify",
+  "kubectl get netpol",
+  "kubectl exec deploy/notify -- cat /etc/resolv.conf",
+  "kubectl exec deploy/notify -- nslookup ledger",
+  "kubectl patch netpol notify-to-ledger --type=json -p='[{\"op\":\"add\",\"path\":\"/spec/egress/-\",\"value\":{\"to\":[{\"podSelector\":{\"matchLabels\":{\"k8s-app\":\"kube-dns\"}}}],\"ports\":[{\"protocol\":\"UDP\",\"port\":53},{\"protocol\":\"TCP\",\"port\":53}]}}]'",
+  "kubectl describe netpol notify-to-ledger",
+  "kubectl logs deploy/notify --tail=1",
+  "kubectl patch netpol notify-to-ledger --type=json -p='[{\"op\":\"remove\",\"path\":\"/spec/egress/1\"}]'",
+  "kubectl delete netpol default-deny-egress",
+  "kubectl logs deploy/notify --tail=1",
+  "kubectl get netpol",
+  "kubectl delete netpol notify-to-ledger",
+  "kubectl logs deploy/notify --tail=1",
+  "kubectl exec deploy/notify -- wget -qO- -T 3 http://10.244.1.163:8080/data",
+  {
+   "edit": "notify-to-ledger.yaml",
+   "change": [
+    [
+     "      port: 8080\n",
+     "      port: 8080\n  - to:\n    - namespaceSelector:\n        matchLabels:\n          kubernetes.io/metadata.name: kube-system\n      podSelector:\n        matchLabels:\n          k8s-app: kube-dns\n    ports:\n    - protocol: UDP\n      port: 53\n    - protocol: TCP\n      port: 53\n"
+    ]
+   ]
+  },
+  "kubectl apply -f notify-to-ledger.yaml",
+  "kubectl exec deploy/notify -- nslookup ledger",
+  "kubectl exec deploy/notify -- wget -qO- -T 3 http://10.244.1.163:8080/data",
+  "kubectl logs deploy/notify --tail=1"
+ ]
+}

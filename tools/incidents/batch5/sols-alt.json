@@ -1,0 +1,41 @@
+{
+ "inc-rbac-subject|t0": [
+  "kubectl logs deploy/reporter",
+  "kubectl get rolebinding -o wide",
+  "kubectl create rolebinding reporter-pods-2 --role=pod-reader --serviceaccount=payments:reporter",
+  "kubectl get rolebinding -o wide",
+  "kubectl logs deploy/reporter --tail=1"
+ ],
+ "inc-hpa-unknown|t0": [
+  "kubectl describe hpa pay-api",
+  "kubectl get hpa",
+  "kubectl set resources deploy/pay-api -c log-agent --limits=cpu=50m",
+  "kubectl get deploy pay-api -o jsonpath='{.spec.template.spec.containers[1].resources}'",
+  "./wait-hpa.sh"
+ ],
+ "inc-pdb-drain|t0": [
+  "kubectl drain gurukul-worker --ignore-daemonsets --timeout=10s",
+  "kubectl describe pdb ledger",
+  "kubectl uncordon gurukul-worker",
+  {
+   "edit": "ledger.yaml",
+   "change": [
+    [
+     "  replicas: 1\n",
+     "  replicas: 3\n"
+    ]
+   ]
+  },
+  "kubectl apply -f ledger.yaml",
+  "kubectl get pdb",
+  "kubectl drain gurukul-worker --ignore-daemonsets --timeout=60s",
+  "kubectl uncordon gurukul-worker"
+ ],
+ "inc-netpol-dns|t0": [
+  "kubectl logs deploy/notify --tail=1",
+  "kubectl exec deploy/notify -- wget -qO- -T 3 http://10.96.5.252:8080/receipt",
+  "kubectl patch netpol notify-to-ledger --type=json -p='[{\"op\":\"add\",\"path\":\"/spec/egress/-\",\"value\":{\"ports\":[{\"protocol\":\"UDP\",\"port\":53},{\"protocol\":\"TCP\",\"port\":53}]}}]'",
+  "kubectl describe netpol notify-to-ledger",
+  "kubectl logs deploy/notify --tail=1"
+ ]
+}

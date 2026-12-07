@@ -65,7 +65,7 @@ global.Element = function () {}; Element.prototype = {};
 const FILES = ['core.js', 'scene.js', 'data-core.js', 'visuals.js', 'games.js', 'labs.js', 'drill.js', 'yaml.js', 'gotpl.js', 'terminal.js', 'chaos.js', 'oncall.js',
   'helmsim.js', 'argosim.js', 'karpentersim.js', 'dockerlab.js', 'decisions.js', 'reallabs.js',
   'data-beginner.js', 'data-intermediate.js', 'data-advanced.js',
-  'data-helm.js', 'data-argocd.js', 'data-karpenter.js', 'data-kodekloud.js', 'data-day2.js', 'data-observe.js', 'data-secure.js', 'data-eksnet.js', 'data-gaps.js', 'data-ext-sdd.js', 'data-labs.js', 'data-oncall.js', 'data-chaos.js', 'incidents-kit.js', 'data-incidents.js', 'data-incidents-b2.js', 'data-incidents-b3.js', 'data-incidents-b4.js',
+  'data-helm.js', 'data-argocd.js', 'data-karpenter.js', 'data-kodekloud.js', 'data-day2.js', 'data-observe.js', 'data-secure.js', 'data-eksnet.js', 'data-gaps.js', 'data-ext-sdd.js', 'data-labs.js', 'data-oncall.js', 'data-chaos.js', 'incidents-kit.js', 'data-incidents.js', 'data-incidents-b2.js', 'data-incidents-b3.js', 'data-incidents-b4.js', 'data-incidents-b5.js',
   'data-decisions.js', 'data-decisions-prod.js', 'app.js'];
 
 const missing = FILES.filter(f => !fs.existsSync(path.join(DIR, f)));

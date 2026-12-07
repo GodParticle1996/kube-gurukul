@@ -1,0 +1,50 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab38
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pay-api
+  namespace: lab38
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pay-api
+  template:
+    metadata:
+      labels:
+        app: pay-api
+    spec:
+      containers:
+      - name: pay-api
+        image: busybox:1.36
+        command: [sh, -c, 'mkdir -p /www && echo ok > /www/health && exec httpd -f -p 8080 -h /www']
+        resources:
+          requests:
+            cpu: 100m
+      - name: log-agent
+        image: busybox:1.36
+        command: [sh, -c, 'while true; do sleep 10; done']
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: pay-api
+  namespace: lab38
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: pay-api
+  minReplicas: 1
+  maxReplicas: 4
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 50

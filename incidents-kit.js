@@ -106,7 +106,8 @@
     const strict = field => `Error from server (BadRequest): strict decoding error: unknown field "${field}"`;
     const extra = (obj, allowed) => Object.keys(obj || {}).find(k => !allowed.includes(k));
     const invalid = msg => `The ${doc.kind} "${doc.metadata.name}" is invalid: ${msg}`;
-    const topKeys = doc.kind === 'Secret' ? ['type','data','stringData','immutable'] : doc.kind === 'ConfigMap' ? ['data','binaryData','immutable'] : ['spec'];
+    const topKeys = doc.kind === 'Secret' ? ['type','data','stringData','immutable'] : doc.kind === 'ConfigMap' ? ['data','binaryData','immutable'] :
+      doc.kind === 'RoleBinding' ? ['subjects','roleRef'] : ['spec'];
     const field = extra(doc, ['apiVersion','kind','metadata', ...topKeys]);
     if (field) return strict(field);
     if (doc.kind === 'Secret' || doc.kind === 'ConfigMap') {
@@ -119,6 +120,18 @@
         }
       }
       return '';
+    }
+    // RoleBinding ka roleRef ban jaane ke baad nahi badalta (kind v1.37 ka asli error).
+    if (doc.kind === 'RoleBinding') {
+      const ref = doc.roleRef || {}, old = original.roleRef || {};
+      if (['apiGroup','kind','name'].some(k => ref[k] !== old[k]))
+        return invalid('roleRef: Invalid value: ' + JSON.stringify({ APIGroup: ref.apiGroup ?? '', Kind: ref.kind ?? '', Name: ref.name ?? '' }) + ': field is immutable');
+      return '';
+    }
+    if (doc.kind === 'NetworkPolicy' || doc.kind === 'PodDisruptionBudget') {
+      const unknown = extra(doc.spec, doc.kind === 'NetworkPolicy' ? ['podSelector','policyTypes','ingress','egress'] :
+        ['minAvailable','maxUnavailable','selector','unhealthyPodEvictionPolicy']);
+      return unknown ? strict('spec.' + unknown) : '';
     }
     if (doc.kind === 'Service') {
       const sp = doc.spec || {};

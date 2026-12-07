@@ -4,7 +4,7 @@
 tum diagnose karte ho, fix karte ho, aur `./verify.sh` batata hai ki sach mein theek hua — ❌ par **hint** milta hai, jawab nahi.
 
 > ✅ **31 mein se pehle 27 labs** ek asli 3-node **kind** cluster par chala ke test kiye gaye hain — broken state, beech ke fixes,
-> solution, aur `verify.sh` (fix se pehle ❌, baad mein ✅). Labs 20–23 (🚨 Prod Incidents) ka test: **2026-12-03**, labs 24–31: **2026-12-04**, labs 32–35: **2026-12-05** (har doosra sahi fix aur lubhaane wale galat fix bhi). Labs 01–19 ka aakhri poora test: **2026-11-24** — kind v0.33.0,
+> solution, aur `verify.sh` (fix se pehle ❌, baad mein ✅). Labs 20–23 (🚨 Prod Incidents) ka test: **2026-12-03**, labs 24–31: **2026-12-04**, labs 32–35: **2026-12-05**, labs 36–39: **2026-12-06** (har doosra sahi fix aur lubhaane wale galat fix bhi). Labs 01–19 ka aakhri poora test: **2026-11-24** — kind v0.33.0,
 > Kubernetes v1.37.0, kubectl v1.37.2, Helm v4.3.2, Docker 29.1.3. (Lab 01–15 pehle Kubernetes v1.32 par bhi chale the.)
 
 Labs 28–31 ka kind test abhi baaki hai.
@@ -78,6 +78,10 @@ kubectl label node minikube-m03 gurukul/zone=zone-b disktype=ssd
 | 33 | [Variable jo bhara hi nahi](33-env-order/) | Env list ka order | Notify Pod ne ledger ka kaunsa URL padha? |
 | 34 | [Fee badli, bill purana](34-config-watch/) | ConfigMap aur file watch | File badli, par pay-api ka jawab kyun purana hai? |
 | 35 | [Rollout mein aadhi statement](35-nginx-stop/) | NGINX shutdown aur chalti request | HTTP 200 ke baad kitne bytes mile? |
+| 36 | [Drain atka, worker patch nahi hua](36-pdb-drain/) | PodDisruptionBudget aur drain | Drain ledger ka Pod kyun nahi nikaal pa raha? |
+| 37 | [Policy lagi, receipts gayab](37-netpol-dns/) | Egress NetworkPolicy aur DNS | Dikkat naam (DNS) mein hai ya raaste mein? |
+| 38 | [Sale ka din, HPA so raha hai](38-hpa-unknown/) | HPA aur CPU request | TARGETS mein unknown kyun hai? |
+| 39 | [Permission mili, par galat reporter ko](39-rbac-subject/) | RBAC subject aur ServiceAccount | Role kis ServiceAccount ko mila hai? |
 
 **Suggested order:** 01 → 02 → 03 → 04 → 05 (troubleshooting ki neev) · phir jo production mein chahiye.
 Lab 16–19 app ke **🛠️ Day-2 Ops** aur **🛡️ Security** tracks ke saath chalte hain — pehle woh level khelo, phir lab.

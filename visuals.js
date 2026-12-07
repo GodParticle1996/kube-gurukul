@@ -1870,3 +1870,63 @@ VISUALS['inc-nginx-stop'] = {
     ],
   },
 };
+
+VISUALS['inc-pdb-drain'] = {
+  t: 'Drain aur budget', scene: {
+    nodes: [
+      { id: 'drain', col: 0, row: 0, icon: '🧯', label: 'kubectl drain' },
+      { id: 'pdb', col: 1, row: 0, icon: '📜', label: 'PDB min 1' },
+      { id: 'ledger', col: 1, row: 1, icon: '📒', label: 'Ledger Pod' },
+    ],
+    steps: [
+      { from: 'drain', to: 'pdb', label: 'Evict?', say: 'Drain ledger ka Pod nikalna chahta hai. Pehle budget se poochta hai.', tone: 'info' },
+      { from: 'pdb', to: 'drain', label: 'Mana', say: 'Ledger ka sirf 1 Pod hai. Budget kehta hai 1 chalna chahiye. Drain atak jaata hai.', tone: 'bad' },
+      { from: 'drain', to: 'ledger', label: '2 Pods', say: 'Ledger ke 2 Pods hon toh ek-ek karke nikalte hain. Ledger chalta rehta hai.', tone: 'good' },
+    ],
+  },
+};
+
+VISUALS['inc-netpol-dns'] = {
+  t: 'Egress policy aur DNS', scene: {
+    nodes: [
+      { id: 'notify', col: 0, row: 0, icon: '📨', label: 'Notify' },
+      { id: 'dns', col: 1, row: 0, icon: '📖', label: 'CoreDNS' },
+      { id: 'ledger', col: 1, row: 1, icon: '📒', label: 'Ledger:8080' },
+    ],
+    steps: [
+      { from: 'notify', to: 'dns', label: 'Port 53 band', say: 'Notify ledger ka IP poochta hai. Policy mein DNS ka rule nahi, sawaal ruk jaata hai.', tone: 'bad' },
+      { from: 'notify', to: 'ledger', label: 'IP se chala', say: 'ClusterIP par seedha call chalti hai. Matlab sirf naam ki dikkat hai.', tone: 'info' },
+      { from: 'notify', to: 'dns', label: 'Rule joda', say: 'kube-system ke kube-dns tak port 53 khula. Receipts phir chalne lagi.', tone: 'good' },
+    ],
+  },
+};
+
+VISUALS['inc-hpa-unknown'] = {
+  t: 'HPA ka CPU percent', scene: {
+    nodes: [
+      { id: 'metrics', col: 0, row: 0, icon: '📊', label: 'metrics-server' },
+      { id: 'hpa', col: 1, row: 0, icon: '📈', label: 'HPA' },
+      { id: 'pod', col: 2, row: 0, icon: '📦', label: 'pay-api Pod' },
+    ],
+    steps: [
+      { from: 'metrics', to: 'hpa', label: 'CPU use', say: 'metrics-server dono containers ki CPU deta hai.', tone: 'info' },
+      { from: 'hpa', to: 'pod', label: 'Request?', say: 'Percent ke liye har container ki request chahiye. log-agent ki request nahi hai.', tone: 'bad' },
+      { from: 'hpa', to: 'pod', label: '0%/50%', say: 'log-agent ko chhoti request mili. HPA ko percent mil gaya.', tone: 'good' },
+    ],
+  },
+};
+
+VISUALS['inc-rbac-subject'] = {
+  t: 'RoleBinding ka subject', scene: {
+    nodes: [
+      { id: 'reporter', col: 0, row: 0, icon: '🪪', label: 'payments/reporter' },
+      { id: 'api', col: 1, row: 0, icon: '🏛️', label: 'API server' },
+      { id: 'rb', col: 2, row: 0, icon: '🔗', label: 'RoleBinding' },
+    ],
+    steps: [
+      { from: 'reporter', to: 'api', label: 'List pods', say: 'Reporter apne token se pods ki list maangta hai.', tone: 'info' },
+      { from: 'api', to: 'rb', label: 'default/reporter', say: 'RoleBinding permission default wale reporter ko deti hai. Payments wale ko 403.', tone: 'bad' },
+      { from: 'api', to: 'reporter', label: 'report ok', say: 'Subject ka namespace payments hua. Sirf pods ki list mili, Secrets nahi.', tone: 'good' },
+    ],
+  },
+};

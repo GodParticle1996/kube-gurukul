@@ -1,0 +1,189 @@
+{
+  "inc-rwop-rollout|t0": [
+    "kubectl get pods",
+    "kubectl rollout status deploy/ledger",
+    "kubectl get rs",
+    "kubectl describe deploy ledger",
+    "kubectl get events",
+    "kubectl get pvc",
+    "kubectl patch pvc ledger-wal -p '{\"spec\":{\"accessModes\":[\"ReadWriteOnce\"]}}'",
+    "kubectl delete pvc ledger-wal",
+    "kubectl delete pod ledger-b8d458b8d-n6kvk",
+    "kubectl get pods",
+    {
+      "edit": "ledger.yaml",
+      "change": [
+        [
+          "    type: RollingUpdate\n",
+          "    type: Recreate\n"
+        ]
+      ]
+    },
+    "kubectl apply -f ledger.yaml",
+    "kubectl delete pod ledger-6bdb6ff75c-hktfx",
+    "kubectl get pods",
+    "kubectl rollout status deploy/ledger",
+    "kubectl exec deploy/ledger -- grep start /wal/ledger.wal",
+    "kubectl logs deploy/ledger",
+    {
+      "edit": "ledger.yaml",
+      "change": [
+        [
+          "    rollingUpdate:\n      maxSurge: 25%\n      maxUnavailable: 25%\n",
+          ""
+        ]
+      ]
+    },
+    "kubectl apply -f ledger.yaml",
+    "kubectl rollout status deploy/ledger"
+  ],
+  "inc-big-configmap|t0": [
+    "./deploy.sh",
+    "kubectl get cm fraud-rules -o jsonpath='{.data.version\\.txt}'",
+    "kubectl describe cm fraud-rules",
+    "kubectl create -f fraud-rules.yaml",
+    "kubectl delete cm fraud-rules",
+    "kubectl annotate cm fraud-rules kubectl.kubernetes.io/last-applied-configuration-",
+    "./deploy.sh",
+    "kubectl apply --server-side -f fraud-rules.yaml",
+    {
+      "edit": "deploy.sh",
+      "change": [
+        [
+          "kubectl apply -f fraud-rules.yaml",
+          "kubectl apply --server-side -f fraud-rules.yaml"
+        ]
+      ]
+    },
+    "./deploy.sh",
+    "cat fraud-rules.yaml",
+    "kubectl apply --server-side --force-conflicts --dry-run=server -f fraud-rules.yaml",
+    "kubectl replace -f fraud-rules.yaml",
+    "kubectl get cm fraud-rules -o yaml",
+    "./deploy.sh"
+  ],
+  "inc-liveness-db|t0": [
+    "./db-failover.sh",
+    "kubectl get pods",
+    "kubectl get events",
+    "kubectl logs pay-api-bdd55bd88-8lc7n --previous",
+    "kubectl exec client -- curl -s http://pay-api:8080/health",
+    "kubectl exec client -- curl -si http://pay-api:8080/livez",
+    {
+      "edit": "pay-api.yaml",
+      "change": [
+        [
+          "          failureThreshold: 3\n",
+          "          failureThreshold: 10\n"
+        ]
+      ]
+    },
+    "kubectl apply -f pay-api.yaml",
+    "kubectl rollout status deploy/pay-api",
+    "./db-failover.sh",
+    "./db-failover.sh 90",
+    "kubectl get pods",
+    {
+      "edit": "pay-api.yaml",
+      "change": [
+        [
+          "        livenessProbe:\n          httpGet:\n            path: /health\n            port: 8080\n          initialDelaySeconds: 50\n          periodSeconds: 5\n          failureThreshold: 10\n",
+          ""
+        ]
+      ]
+    },
+    "kubectl apply -f pay-api.yaml",
+    "./db-failover.sh 90",
+    {
+      "edit": "pay-api.yaml",
+      "change": [
+        [
+          "        readinessProbe:\n          httpGet:\n            path: /health\n",
+          "        livenessProbe:\n          httpGet:\n            path: /livez\n            port: 8080\n          initialDelaySeconds: 50\n          periodSeconds: 5\n        readinessProbe:\n          httpGet:\n            path: /livez\n"
+        ]
+      ]
+    },
+    "kubectl apply -f pay-api.yaml",
+    "kubectl rollout status deploy/pay-api",
+    "kubectl exec client -- curl -s http://pay-api:8080/",
+    "./db-failover.sh 90",
+    {
+      "edit": "pay-api.yaml",
+      "change": [
+        [
+          "        readinessProbe:\n          httpGet:\n            path: /livez\n",
+          "        readinessProbe:\n          httpGet:\n            path: /health\n"
+        ]
+      ]
+    },
+    "kubectl apply -f pay-api.yaml",
+    "./db-failover.sh 90"
+  ],
+  "inc-local-pv|t0": [
+    "kubectl get pods",
+    "kubectl get nodes",
+    "kubectl describe node gurukul-worker",
+    "kubectl logs fraud-cache-0",
+    "kubectl describe pod fraud-cache-0",
+    "kubectl get events",
+    "kubectl describe pvc data-fraud-cache-0",
+    "kubectl get pv",
+    "kubectl describe sts fraud-cache",
+    "kubectl rollout status sts/fraud-cache --timeout=10s",
+    "kubectl uncordon gurukul-worker",
+    "kubectl delete pod fraud-cache-0",
+    "kubectl get pods",
+    "kubectl rollout restart sts/fraud-cache",
+    "kubectl get pods",
+    "kubectl patch pv pvc-e528163d-efd6-45ff-b8ea-a9101d72e74e -p '{\"spec\":{\"nodeAffinity\":{\"required\":{\"nodeSelectorTerms\":[{\"matchExpressions\":[{\"key\":\"kubernetes.io/hostname\",\"operator\":\"In\",\"values\":[\"gurukul-worker2\"]}]}]}}}}'",
+    {
+      "edit": "fraud-cache.yaml",
+      "change": [
+        [
+          "          storage: 1Gi\n",
+          "          storage: 2Gi\n"
+        ]
+      ]
+    },
+    "kubectl apply -f fraud-cache.yaml",
+    {
+      "edit": "fraud-cache.yaml",
+      "change": [
+        [
+          "          storage: 2Gi\n",
+          "          storage: 1Gi\n"
+        ]
+      ]
+    },
+    {
+      "edit": "fraud-cache.yaml",
+      "change": [
+        [
+          "      terminationGracePeriodSeconds: 5\n",
+          "      terminationGracePeriodSeconds: 5\n      tolerations:\n      - key: node.kubernetes.io/unschedulable\n        operator: Exists\n        effect: NoSchedule\n"
+        ]
+      ]
+    },
+    "kubectl apply -f fraud-cache.yaml",
+    "kubectl get pods",
+    "kubectl delete pod fraud-cache-0",
+    "kubectl get pods -o wide",
+    "kubectl logs fraud-cache-0",
+    "kubectl delete pvc data-fraud-cache-0",
+    "kubectl get pvc",
+    "kubectl describe pvc data-fraud-cache-0",
+    {
+      "edit": "fraud-cache.yaml",
+      "change": [
+        [
+          "      terminationGracePeriodSeconds: 5\n      tolerations:\n      - key: node.kubernetes.io/unschedulable\n        operator: Exists\n        effect: NoSchedule\n",
+          "      terminationGracePeriodSeconds: 5\n"
+        ]
+      ]
+    },
+    "kubectl apply -f fraud-cache.yaml",
+    "kubectl get pvc",
+    "kubectl get events",
+    "kubectl get pods -o wide"
+  ]
+}

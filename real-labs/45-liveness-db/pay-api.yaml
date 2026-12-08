@@ -1,0 +1,41 @@
+# pay-api v3. Fix isi file mein karo, phir: kubectl apply -f pay-api.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pay-api
+  namespace: lab45
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: pay-api
+  template:
+    metadata:
+      labels:
+        app: pay-api
+    spec:
+      containers:
+      - name: pay-api
+        image: python:3.12-alpine
+        command: ["python3", "-u", "/app/app.py"]
+        ports:
+        - containerPort: 8080
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 50
+          periodSeconds: 5
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          periodSeconds: 5
+        volumeMounts:
+        - name: app
+          mountPath: /app
+      volumes:
+      - name: app
+        configMap:
+          name: pay-api-code

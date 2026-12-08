@@ -1,0 +1,45 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab46
+---
+apiVersion: v1
+kind: Service
+metadata: {name: fraud-cache, namespace: lab46}
+spec:
+  clusterIP: None
+  selector: {app: fraud-cache}
+  ports: [{port: 6379}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: fraud-cache, namespace: lab46}
+spec:
+  serviceName: fraud-cache
+  replicas: 1
+  selector: {matchLabels: {app: fraud-cache}}
+  template:
+    metadata: {labels: {app: fraud-cache}}
+    spec:
+      terminationGracePeriodSeconds: 5
+      containers:
+      - name: cache
+        image: busybox:1.36
+        command: ["sh", "-c"]
+        args:
+        - |
+          trap 'exit 0' TERM
+          if [ -f /data/cache.db ]; then
+            echo "disk par cache mili: $(wc -l < /data/cache.db) keys"
+          else
+            echo "khaali disk: cache DB se dobara ban rahi"
+            seq 1 5000 | sed 's/^/card:/' > /data/cache.db
+            echo "cache taiyaar: 5000 keys"
+          fi
+          while true; do sleep 5 & wait $!; done
+        volumeMounts: [{name: data, mountPath: /data}]
+  volumeClaimTemplates:
+  - metadata: {name: data}
+    spec:
+      accessModes: [ReadWriteOnce]
+      resources: {requests: {storage: 1Gi}}

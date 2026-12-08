@@ -139,6 +139,19 @@ kubectl -n lab43-old patch report q3-report --type=merge -p '{"metadata":{"final
 kubectl delete ns lab43 lab43-old --ignore-not-found
 kubectl delete clusterrolebinding,clusterrole lab43-report-operator --ignore-not-found
 kubectl delete crd reports.chaipay.io --ignore-not-found` },
+  { id: '44-rwop-rollout', num: '44', icon: '💾', title: 'Ek volume, do Pods', mins: 10,
+    concept: 'ReadWriteOncePod aur Recreate', decision: 'Naya Pod pehle aaye ya purana pehle jaaye?', levels: ['inc-rwop-rollout'], trees: [],
+    start: './setup.sh                 # v1 chalao, phir CI ki v2 release' },
+  { id: '45-liveness-db', num: '45', icon: '💓', title: 'DB chhinka, API mari', mins: 15,
+    concept: 'Liveness vs readiness', decision: 'Yeh check restart karwaye ya sirf traffic roke?', levels: ['inc-liveness-db'], trees: [],
+    start: './setup.sh                 # DB, client, pay-api (warm-up ~1 min)\n./db-failover.sh           # DB 30s band: payments kitni der band?' },
+  { id: '46-local-pv', num: '46', icon: '🧲', title: 'Disk node se bandhi', mins: 10,
+    concept: 'Local volume aur node affinity', decision: 'Data node ke saath bandha hai, toh Pod kahan jaayega?', levels: ['inc-local-pv'], trees: [],
+    start: './setup.sh                 # fraud-cache chalao, phir ek worker drain (patch)',
+    cleanup: './cleanup.sh               # node uncordon (zaroori!) + namespace delete' },
+  { id: '47-big-configmap', num: '47', icon: '📜', title: 'Rules badi, CI ruka', mins: 10,
+    concept: 'Client-side vs server-side apply', decision: 'Apply ki chhupi copy kahan rehti hai?', levels: ['inc-big-configmap'], trees: [],
+    start: './setup.sh                 # v1 rules, raat ka hotfix, CI ki nayi file\n./deploy.sh                # CI ka deploy step' },
 ];
 
 KG.realLabsForLevel = levelId => KG.realLabs.filter(l => (l.levels || []).includes(levelId));
@@ -188,7 +201,7 @@ KG.realLabsForLevel = levelId => KG.realLabs.filter(l => (l.levels || []).includ
       <p>Simulator mein seekha, ab <b>kind</b> cluster par karo. Har lab ek toota hua production scenario hai —
       tum diagnose + fix karte ho, aur <code>./verify.sh</code> batata hai sach mein theek hua ya nahi
       (❌ par <b>hint</b>, jawab nahi). ${KG.realLabs.filter(l => !l.untested).length} labs asli 3-node kind cluster par test kiye gaye hain
-      (labs 01–19: 2026-11-24, labs 20–23: 2026-12-03, labs 24–31: 2026-12-04, labs 32–35: 2026-12-05, labs 36–39: 2026-12-06, labs 40–43: 2026-12-07 — Kubernetes v1.37, Helm 4).${KG.realLabs.some(l => l.untested) ? ' <b>🧪 Naya</b> likhe labs jo abhi test nahi hue, unke card par yeh saaf likha hai.' : ''}</p>
+      (labs 01–19: 2026-11-24, labs 20–23: 2026-12-03, labs 24–31: 2026-12-04, labs 32–35: 2026-12-05, labs 36–39: 2026-12-06, labs 40–47: 2026-12-07 aur 08 — Kubernetes v1.37, Helm 4).${KG.realLabs.some(l => l.untested) ? ' <b>🧪 Naya</b> likhe labs jo abhi test nahi hue, unke card par yeh saaf likha hai.' : ''}</p>
       <div class="dd-how"><span>✅ ${done.length}/${KG.realLabs.length} labs ho gaye</span><span>⏱️ har lab 10–25 min</span><span>🧠 ek baar mein ek lab</span></div>`));
 
     wrap.appendChild(cmdBlock('⚡ Ek baar ka setup (Docker + kind + kubectl chahiye)', 'cd kube-gurukul/real-labs\n./setup.sh            # 3-node kind cluster + metrics-server\nkubectl get nodes'));

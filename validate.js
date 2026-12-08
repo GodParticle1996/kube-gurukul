@@ -65,7 +65,7 @@ global.Element = function () {}; Element.prototype = {};
 const FILES = ['core.js', 'scene.js', 'data-core.js', 'visuals.js', 'games.js', 'labs.js', 'drill.js', 'yaml.js', 'gotpl.js', 'terminal.js', 'chaos.js', 'oncall.js',
   'helmsim.js', 'argosim.js', 'karpentersim.js', 'dockerlab.js', 'decisions.js', 'reallabs.js',
   'data-beginner.js', 'data-intermediate.js', 'data-advanced.js',
-  'data-helm.js', 'data-argocd.js', 'data-karpenter.js', 'data-kodekloud.js', 'data-day2.js', 'data-observe.js', 'data-secure.js', 'data-eksnet.js', 'data-gaps.js', 'data-ext-sdd.js', 'data-labs.js', 'data-oncall.js', 'data-chaos.js', 'incidents-kit.js', 'data-incidents.js', 'data-incidents-b2.js', 'data-incidents-b3.js', 'data-incidents-b4.js', 'data-incidents-b5.js', 'data-incidents-b6.js',
+  'data-helm.js', 'data-argocd.js', 'data-karpenter.js', 'data-kodekloud.js', 'data-day2.js', 'data-observe.js', 'data-secure.js', 'data-eksnet.js', 'data-gaps.js', 'data-ext-sdd.js', 'data-labs.js', 'data-oncall.js', 'data-chaos.js', 'incidents-kit.js', 'data-incidents.js', 'data-incidents-b2.js', 'data-incidents-b3.js', 'data-incidents-b4.js', 'data-incidents-b5.js', 'data-incidents-b6.js', 'data-incidents-b7.js',
   'data-decisions.js', 'data-decisions-prod.js', 'app.js'];
 
 const missing = FILES.filter(f => !fs.existsSync(path.join(DIR, f)));
@@ -668,6 +668,13 @@ const seenLab = new Set();
   [l.start || 'kubectl apply -f setup.yaml', l.cleanup || ('kubectl delete ns lab' + l.num)].join('\\n').split('\\n').forEach(line => {
     const cmd = cmdOf(line);
     if (cmd && !cmd.startsWith('#') && !readmeCmds.has(cmd)) problems.push(lc + ': app ki command "' + cmd + '" README mein nahi');
+  });
+  // level ka homework wahi pehli command dikhaye jo lab card dikhata hai (setup.sh wale lab mein "apply -f setup.yaml" galat hai)
+  (l.levels || []).forEach(id => {
+    const hw = (KG.findLevel(id) || {}).homework || '';
+    if (!hw.includes('cd real-labs/' + l.id)) return;
+    const first = cmdOf((l.start || 'kubectl apply -f setup.yaml').split('\\n')[0]);
+    if (!hw.includes(first)) problems.push(lc + ': level "' + id + '" ka homework "' + first + '" nahi dikhata');
   });
 });
 labFolders.forEach(f => { if (!seenLab.has(f)) problems.push('real-labs/' + f + ': app ke KG.realLabs mein entry nahi'); });

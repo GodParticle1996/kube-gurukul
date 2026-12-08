@@ -158,6 +158,16 @@
       return invalid(`spec.strategy.rollingUpdate.maxUnavailable: Invalid value: ${typeof ru.maxUnavailable === 'string' ? '"' + ru.maxUnavailable + '"' : 0}: may not be 0 when \`maxSurge\` is 0`);
     if (doc.kind==='Deployment' && doc.spec?.strategy?.type==='Recreate' && doc.spec.strategy.rollingUpdate!=null)
       return invalid("spec.strategy.rollingUpdate: Forbidden: may not be specified when strategy `type` is 'Recreate'");
+    // kind v1.37 (batch 7): StatefulSet ke volumeClaimTemplates bante hi pakke. Asli error mein naya value Go-struct JSON jaisa aata hai.
+    const sorted = v => JSON.stringify(v ?? null, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort()) : x);
+    if (doc.kind === 'StatefulSet' && sorted(doc.spec?.volumeClaimTemplates) !== sorted(original.spec?.volumeClaimTemplates)) {
+      const vct = (doc.spec?.volumeClaimTemplates || []).map(t => { const sp = t.spec || {}, r = sp.resources || {};
+        return { name: t.metadata?.name ?? '', Spec: { AccessModes: sp.accessModes ?? null, Selector: null, Resources: { Limits: r.limits ?? null, Requests: r.requests ?? null },
+          VolumeName: sp.volumeName ?? '', StorageClassName: sp.storageClassName ?? null, VolumeMode: sp.volumeMode ?? 'Filesystem', DataSource: null, DataSourceRef: null, VolumeAttributesClassName: null },
+          Status: { Phase: 'Pending', AccessModes: null, Capacity: null, Conditions: null, AllocatedResources: null, AllocatedResourceStatuses: null,
+            CurrentVolumeAttributesClassName: null, ModifyVolumeStatus: null, HealthStatus: null } }; });
+      return invalid('spec.volumeClaimTemplates: Invalid value: ' + JSON.stringify(vct) + ': field is immutable');
+    }
     const job = doc.kind === 'CronJob';
     const specKeys = job ? ['schedule','timeZone','suspend','concurrencyPolicy','jobTemplate','startingDeadlineSeconds','successfulJobsHistoryLimit','failedJobsHistoryLimit'] :
       doc.kind === 'StatefulSet' ? ['replicas','selector','template','serviceName','updateStrategy','podManagementPolicy','volumeClaimTemplates','minReadySeconds','revisionHistoryLimit','persistentVolumeClaimRetentionPolicy','ordinals'] :
@@ -259,7 +269,8 @@
           const mk = extra(mount, ['name','mountPath','readOnly','subPath','subPathExpr','mountPropagation','recursiveReadOnly']);
           if (mk) return strict(`${path}.volumeMounts[${j}].${mk}`);
           if (!mount?.mountPath) return invalid(`${path}.volumeMounts[${j}].mountPath: Required value`);
-          if (!(ps.volumes || []).some(v => v?.name === mount.name)) return invalid(`${path}.volumeMounts[${j}].name: Not found: "${mount.name}"`);
+          // StatefulSet: volumeClaimTemplates ke naam bhi volume hain.
+          if (![...(ps.volumes || []), ...(doc.kind === 'StatefulSet' ? (doc.spec.volumeClaimTemplates || []).map(t => t.metadata || {}) : [])].some(v => v?.name === mount.name)) return invalid(`${path}.volumeMounts[${j}].name: Not found: "${mount.name}"`);
         }
       }
     }
@@ -706,8 +717,10 @@
       // init container chal ke khatam: Terminated/Completed (kind capture 2026-12-04)
       if (!unscheduled) L.push(...(init && !waiting ? ['    State:\tTerminated', '      Reason:\tCompleted', '      Exit Code:\t0',
           '      Started:\tFri, 04 Dec 2026 09:14:23 +0000', '      Finished:\tFri, 04 Dec 2026 09:14:23 +0000']
-        : waiting ? ['    State:\tWaiting', `      Reason:\t${waiting}`] : ['    State:\tRunning', '      Started:\tFri, 04 Dec 2026 09:14:23 +0000']),
-        `    Ready:\t${init && !waiting ? 'True' : ready ? 'True' : 'False'}`, `    Restart Count:\t${init ? 0 : p.restarts ?? 0}`);
+        : waiting ? ['    State:\tWaiting', `      Reason:\t${waiting}`] : ['    State:\tRunning', '      Started:\t' + (o.stateStarted || 'Fri, 04 Dec 2026 09:14:23 +0000'),
+          // restart ke baad pichhla container (kind v1.37: Last State / Reason / Exit Code / Started / Finished)
+          ...(o.lastState && !init ? o.lastState : [])]),
+        `    Ready:\t${init && !waiting ? 'True' : ready ? 'True' : 'False'}`, `    Restart Count:\t${init ? 0 : String(p.restarts ?? 0).split(' ')[0]}`);
       const lim = c.resources?.limits || {}, req = { ...lim, ...(c.resources?.requests || {}) };
       if (Object.keys(lim).length) L.push('    Limits:', ...Object.keys(lim).sort().map(k => `      ${k}:\t${lim[k]}`));
       if (Object.keys(req).length) L.push('    Requests:', ...Object.keys(req).sort().map(k => `      ${k}:\t${req[k]}`));
@@ -924,12 +937,12 @@
     return ['Name:               '+d.metadata.name,'Roles:              '+(d.spec.taints?.some(t=>t.key==='node-role.kubernetes.io/control-plane')||l['node-role.kubernetes.io/control-plane']!=null?'control-plane':'<none>'),
       'Labels:             '+labels.join('\n'+pad),
       'Annotations:        node.alpha.kubernetes.io/ttl: 0\n'+pad+'volumes.kubernetes.io/controller-managed-attach-detach: true',
-      'CreationTimestamp:  Thu, 03 Dec 2026 17:56:03 +0000','Taints:             '+(taints.join('\n'+pad)||'<none>'),'Unschedulable:      false',
+      'CreationTimestamp:  Thu, 03 Dec 2026 17:56:03 +0000','Taints:             '+(taints.join('\n'+pad)||'<none>'),'Unschedulable:      '+(d.spec.unschedulable?'true':'false'),
       '(baaki hissa — Conditions, Capacity, Pods — yahan chhota kiya)'].join('\n');
   }
   function nodeView(observe) {
     return resourceView({aliases:'(?:nodes?|no)',resource:'nodes',global:true,describe:d=>describeNode(d),unavailable:(c,verb,mode)=>mode==='wide'?'Worker ki zone aur role ke liye kubectl get nodes -L gurukul/zone chalao.':'',objects:c=>c.nodes,columns:w=>['NAME','STATUS','ROLES','AGE','VERSION',...(w?['INTERNAL-IP']:[])],
-      cells:(d,w)=>[d.metadata.name,'Ready',d.spec.taints?'control-plane':'<none>',d.age,'v1.37.0',...(w?[nodeIPs[d.metadata.name]]:[])],observe});
+      cells:(d,w)=>[d.metadata.name,d.spec.unschedulable?'Ready,SchedulingDisabled':'Ready',d.metadata.labels['node-role.kubernetes.io/control-plane']!=null?'control-plane':'<none>',d.age,'v1.37.0',...(w?[nodeIPs[d.metadata.name]]:[])],observe});
   }
   function eligibleNodes(c) {
     const p=podSpec(c.manifest);
@@ -1212,6 +1225,6 @@ Events:
   KG.incidentKit = {
     bad, notFound, execId, missingTool, NS, words, edit, pod, deployment, service, target, podSuffix,
     record, seen, after, changed, rule, remote, getYAML, format, podSpec, main, binary, size, qty,
-    controllerMission, pvcView, replicaSetView, revisionView, resourceView, controllerView, nodeInventory, nodeView, eligibleNodes, workloadPods, eventView, rolloutView, kindRe, describeController, describeClaim, objectRead, sliceReads, podReads, resourceChanges, tabwrite, describeTable, describePod, describeDeploy, probeText, dfOut, busyboxDf, validateDoc, storedManifest, mission, patchRule, tailOf, withHits, http, nginxError, nginxWelcome, pyErrorPage, question, level, rsHash, podEvents, getEvents, eventsRule,
+    controllerMission, describeNode, pvcView, replicaSetView, revisionView, resourceView, controllerView, nodeInventory, nodeView, eligibleNodes, workloadPods, eventView, rolloutView, kindRe, describeController, describeClaim, objectRead, sliceReads, podReads, resourceChanges, tabwrite, describeTable, describePod, describeDeploy, probeText, dfOut, busyboxDf, validateDoc, storedManifest, mission, patchRule, tailOf, withHits, http, nginxError, nginxWelcome, pyErrorPage, question, level, rsHash, podEvents, getEvents, eventsRule,
   };
 })();

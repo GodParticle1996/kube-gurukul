@@ -1,0 +1,41 @@
+# v2 release (CI yahi file apply karta hai). Fix isi file mein karo.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ledger
+  namespace: lab44
+spec:
+  replicas: 1
+  progressDeadlineSeconds: 60
+  selector:
+    matchLabels:
+      app: ledger
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+  template:
+    metadata:
+      labels:
+        app: ledger
+    spec:
+      containers:
+      - name: ledger
+        image: busybox:1.36
+        command: ["sh", "-c"]
+        args:
+        - |
+          trap 'echo "ledger $LEDGER_VERSION band"; exit 0' TERM
+          echo "ledger $LEDGER_VERSION start: WAL /wal/ledger.wal" | tee -a /wal/ledger.wal
+          while true; do echo "$(date +%s) $LEDGER_VERSION entry" >> /wal/ledger.wal; sleep 5 & wait $!; done
+        env:
+        - name: LEDGER_VERSION
+          value: v2
+        volumeMounts:
+        - name: wal
+          mountPath: /wal
+      volumes:
+      - name: wal
+        persistentVolumeClaim:
+          claimName: ledger-wal

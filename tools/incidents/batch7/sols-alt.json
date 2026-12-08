@@ -1,0 +1,57 @@
+{
+  "inc-rwop-rollout|t0": [
+    "kubectl get pods",
+    "kubectl describe pod ledger-b8d458b8d-n6kvk",
+    "kubectl describe pvc ledger-wal",
+    {
+      "edit": "ledger.yaml",
+      "change": [
+        [
+          "      maxSurge: 25%\n      maxUnavailable: 25%\n",
+          "      maxSurge: 0\n      maxUnavailable: 1\n"
+        ]
+      ]
+    },
+    "kubectl apply -f ledger.yaml",
+    "kubectl rollout status deploy/ledger"
+  ],
+  "inc-liveness-db|t0": [
+    "kubectl get pods -o wide",
+    "kubectl describe pod pay-api-bdd55bd88-8lc7n",
+    "kubectl get cm pay-api-code -o yaml",
+    {
+      "edit": "pay-api.yaml",
+      "change": [
+        [
+          "        livenessProbe:\n          httpGet:\n            path: /health\n            port: 8080\n",
+          "        livenessProbe:\n          tcpSocket:\n            port: 8080\n"
+        ]
+      ]
+    },
+    "kubectl apply -f pay-api.yaml",
+    "kubectl rollout status deploy/pay-api",
+    "./db-failover.sh 120"
+  ],
+  "inc-big-configmap|t0": [
+    "./deploy.sh",
+    "cat fraud-rules.yaml",
+    {
+      "edit": "deploy.sh",
+      "change": [
+        [
+          "kubectl apply -f fraud-rules.yaml",
+          "kubectl replace -f fraud-rules.yaml"
+        ]
+      ]
+    },
+    "./deploy.sh"
+  ],
+  "inc-local-pv|t0": [
+    "kubectl get pods -o wide",
+    "kubectl get events --field-selector reason=FailedScheduling",
+    "kubectl describe pvc data-fraud-cache-0",
+    "kubectl delete pvc data-fraud-cache-0",
+    "kubectl get pvc",
+    "kubectl logs fraud-cache-0"
+  ]
+}

@@ -1990,3 +1990,63 @@ VISUALS['inc-ns-finalizer'] = {
     ],
   },
 };
+
+VISUALS['inc-rwop-rollout'] = {
+  t: 'Ek volume, ek Pod', scene: {
+    nodes: [
+      { id: 'old', col: 0, row: 0, icon: '📦', label: 'ledger v1 Pod' },
+      { id: 'pvc', col: 1, row: 0, icon: '💾', label: 'ledger-wal (RWOP)' },
+      { id: 'new', col: 2, row: 0, icon: '🆕', label: 'ledger v2 Pod' },
+    ],
+    steps: [
+      { from: 'old', to: 'pvc', label: 'pakda hua', say: 'Purana Pod volume pakde hai. RWOP: ek waqt par sirf ek Pod.', tone: 'info' },
+      { from: 'new', to: 'pvc', label: 'intezaar', say: 'RollingUpdate pehle naya Pod chalata hai. Naya Pod volume ka intezaar karta hai, purana jaata hi nahi. Rollout atka.', tone: 'bad' },
+      { from: 'new', to: 'pvc', label: 'Recreate', say: 'Recreate: pehle purana Pod band, volume khaali, phir naya Pod. Data wahi.', tone: 'good' },
+    ],
+  },
+};
+
+VISUALS['inc-liveness-db'] = {
+  t: 'Liveness kya poochhe', scene: {
+    nodes: [
+      { id: 'kubelet', col: 0, row: 0, icon: '⚙️', label: 'kubelet' },
+      { id: 'api', col: 1, row: 0, icon: '💳', label: 'pay-api' },
+      { id: 'db', col: 2, row: 0, icon: '🗄️', label: 'DB (failover)' },
+    ],
+    steps: [
+      { from: 'kubelet', to: 'api', label: '/health', say: 'Liveness /health poochhta hai. /health DB bhi check karta hai.', tone: 'info' },
+      { from: 'api', to: 'db', label: 'DB down', say: 'DB 30 second band. /health 503. Liveness fail, aur kubelet saare Pods restart karta hai. Har Pod ko 45 second warm-up.', tone: 'bad' },
+      { from: 'kubelet', to: 'api', label: '/livez', say: 'Liveness /livez: sirf "process zinda hai?". Readiness /health: DB down ho toh traffic roko, restart nahi.', tone: 'good' },
+    ],
+  },
+};
+
+VISUALS['inc-local-pv'] = {
+  t: 'Disk node se bandhi', scene: {
+    nodes: [
+      { id: 'w1', col: 0, row: 0, icon: '🛠️', label: 'worker (patch)' },
+      { id: 'pod', col: 1, row: 0, icon: '⚡', label: 'fraud-cache-0' },
+      { id: 'w2', col: 2, row: 0, icon: '🖥️', label: 'worker2' },
+    ],
+    steps: [
+      { from: 'pod', to: 'w1', label: 'disk yahin', say: 'Local disk gurukul-worker ke andar hai. Pod sirf wahin chal sakta hai. Par gurukul-worker patch ke liye cordon hai.', tone: 'info' },
+      { from: 'pod', to: 'w2', label: 'disk nahi', say: "worker2 par jagah hai, par disk wahan nahi. Scheduler: didn't match PersistentVolume's node affinity. Pod Pending.", tone: 'bad' },
+      { from: 'pod', to: 'w2', label: 'nayi disk', say: 'Disk mein sirf cache hai, jo DB se dobara banti hai. Purana PVC hatao. StatefulSet naya PVC worker2 par banata hai, aur Pod chal jaata hai.', tone: 'good' },
+    ],
+  },
+};
+
+VISUALS['inc-big-configmap'] = {
+  t: 'Apply ki chhupi copy', scene: {
+    nodes: [
+      { id: 'ci', col: 0, row: 0, icon: '🤖', label: 'CI deploy.sh' },
+      { id: 'api', col: 1, row: 0, icon: '🏛️', label: 'API server' },
+      { id: 'cm', col: 2, row: 0, icon: '📜', label: 'fraud-rules' },
+    ],
+    steps: [
+      { from: 'ci', to: 'api', label: 'apply 306 KB', say: 'Client-side apply poori file ki copy annotation mein rakhna chahta hai. Seema 256 KiB. Error.', tone: 'bad' },
+      { from: 'api', to: 'cm', label: 'conflict', say: 'Server-side apply copy nahi rakhta. Par rules.txt raat ke kubectl edit ka hai: conflict.', tone: 'info' },
+      { from: 'api', to: 'cm', label: 'force', say: 'Hotfix nayi file mein hai. --force-conflicts se v2 laga, aur CI ab server-side apply chalata hai.', tone: 'good' },
+    ],
+  },
+};

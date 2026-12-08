@@ -977,7 +977,7 @@ done < <(kubectl get configmap s3-chaipay-reports -o go-template='{{range $k, $v
 
   KG.registerLevels('incidents', [
     level({
-      id: 'inc-quota-surge', dir: '40-quota-surge', icon: '🧮', title: 'Quota bhara, rollout atka', badge: 'Quota Hisaabi', mission: qMission,
+      start: './setup.sh', id: 'inc-quota-surge', dir: '40-quota-surge', icon: '🧮', title: 'Quota bhara, rollout atka', badge: 'Quota Hisaabi', mission: qMission,
       story: 'ChaiPay ka ledger namespace <code>payments</code> mein 3 Pods par chalta hai. Platform team ne namespace par CPU ka quota lagaya hai: kul 600m. Aaj CI ne ledger ki v2 release bheji. CI ne "deploy timeout" bola. Pods sab Running dikh rahe hain. Par customers ko abhi bhi purana v1 dikh raha hai.',
       tools: '<code>kubectl get rs</code> har ReplicaSet (Pods ka ek version) dikhata hai. <code>kubectl describe rs NAAM</code> ke Events batate hain ki Pod kyun nahi bana. <code>kubectl describe quota</code> batata hai kitna use hua aur kitni seema hai.',
       objectives: ['Rollout atke toh nayi ReplicaSet ke Events padho.', 'Quota ke hisaab se rolling update ki strategy chuno.'],
@@ -1061,7 +1061,7 @@ done < <(kubectl get configmap s3-chaipay-reports -o go-template='{{range $k, $v
       practice: 'fraud-check ke teesre Pod ka event padho. Nodes ke taints dekho. Spread rule wahi rakh kar teeno Pods workers par chalao.',
     }),
     level({
-      id: 'inc-ns-finalizer', dir: '43-ns-finalizer', icon: '🧹', title: 'Namespace hatta hi nahi', badge: 'Finalizer Khoji', mission: fMission,
+      start: './setup.sh', id: 'inc-ns-finalizer', dir: '43-ns-finalizer', icon: '🧹', title: 'Namespace hatta hi nahi', badge: 'Finalizer Khoji', mission: fMission,
       story: 'ChaiPay ka purana <code>payments-old</code> namespace band karna tha. Do ghante pehle kisi ne <code>kubectl delete ns payments-old</code> chalaya. Namespace tab se <code>Terminating</code> mein atka hai. Release team usi naam se naya environment banana chahti hai, par ban nahi raha. Slack par kisi ne Reddit ka "force delete" command bheja hai.',
       tools: '<code>kubectl describe ns NAAM</code> ke Conditions batate hain ki namespace kyun atka hai. Finalizer ek "pehle yeh kaam karo" wala tag hai: jab tak koi controller use na hataye, object delete nahi hota. <code>./s3-ls.sh</code> S3 bucket ki files dikhata hai.',
       objectives: ['Atke namespace ke Conditions se bacha hua object aur finalizer dhoondho.', 'Finalizer ke maalik controller ko chalao, zabardasti mat hatao.'],

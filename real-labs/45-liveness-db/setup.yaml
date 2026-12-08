@@ -1,0 +1,59 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab45
+---
+# Nakli DB: port 5432 par sunta hai. Drill ise band aur chalu karegi.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: db
+  namespace: lab45
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: db
+  template:
+    metadata:
+      labels:
+        app: db
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: db
+        image: python:3.12-alpine
+        command: ["python3", "-m", "http.server", "5432"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: db
+  namespace: lab45
+spec:
+  selector:
+    app: db
+  ports:
+  - port: 5432
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pay-api
+  namespace: lab45
+spec:
+  selector:
+    app: pay-api
+  ports:
+  - port: 8080
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: client
+  namespace: lab45
+spec:
+  containers:
+  - name: client
+    image: curlimages/curl:8.11.1
+    command: ["sleep", "infinity"]

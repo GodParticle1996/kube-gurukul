@@ -43,11 +43,20 @@ KG.gotpl = (function () {
     (Array.isArray(v) && !v.length) || (typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length);
 
   /* ---------- toYaml: sigs.k8s.io/yaml jaisa (keys A→Z, list "- " parent ke barabar) ---------- */
-  function yscalar(x) {
+  function yscalar(x, ind) {
     if (x === null || x === undefined) return 'null';
     if (typeof x !== 'string') return String(x);
+    // go-yaml v2: kai line wali string → literal block "|" (kind out-y: Pod args "- |"). Line ke aakhir mein space,
+    // shuru mein space/newline, ya kai khaali aakhri lines ho toh "double" hi rehta hai.
+    if (ind !== undefined && /\n/.test(x) && !/[ \t]\n|[ \t]$|^[\s]|\n\n$/.test(x) && !/[\x00-\x08\x0b-\x1f\x7f]/.test(x)) {
+      const body = x.endsWith('\n') ? x.slice(0, -1) : x;
+      return '|' + (x.endsWith('\n') ? '' : '-') + '\n' + body.split('\n').map(l => l ? ind + '  ' + l : '').join('\n');
+    }
+    // go-yaml v2: jo string bina quote kisi aur type (bool, number, null, timestamp) jaisi padhi jaaye → "double".
     if (x === '' || /^(true|false|yes|no|on|off|y|n|null|~)$/i.test(x) || /^[-+]?(\d[\d_]*(\.\d*)?|\.\d+)([eE][-+]?\d+)?$/.test(x) ||
-      /^[\s&*!|>'"%@`{}[\],#?:-]|: |\s#|\s$|\n/.test(x)) return JSON.stringify(x);
+      /^\d{4}-\d\d?-\d\d?(?:(?:[Tt]|\s+)\d\d?:\d\d:\d\d(?:\.\d*)?(?:\s*(?:Z|[-+]\d\d?(?::\d\d)?))?)?$/.test(x) || /\n/.test(x)) return JSON.stringify(x);
+    // Plain likhna mana (indicator se shuru, ': ', ' #', aage/peeche space) → 'single' (kind out-x: scope: '*'). "-c" jaisa plain chalta hai.
+    if (/^[\s&*!|>'"%@`{}[\],#]|^[-?:](?:\s|$)|: |:$|\s#|\s$/.test(x)) return "'" + x.replace(/'/g, "''") + "'";
     return x;
   }
   function toYaml(v, ind) {
@@ -56,7 +65,7 @@ KG.gotpl = (function () {
       if (!v.length) return ind + '[]';
       return v.map(x => {
         if (x && typeof x === 'object' && (Array.isArray(x) ? x.length : Object.keys(x).length)) return ind + '- ' + toYaml(x, ind + '  ').replace(/^\s+/, '');
-        return ind + '- ' + (x && typeof x === 'object' ? (Array.isArray(x) ? '[]' : '{}') : yscalar(x));
+        return ind + '- ' + (x && typeof x === 'object' ? (Array.isArray(x) ? '[]' : '{}') : yscalar(x, ind));
       }).join('\n');
     }
     if (v && typeof v === 'object') {
@@ -65,7 +74,7 @@ KG.gotpl = (function () {
       return ks.map(k => {
         const x = v[k];
         if (x && typeof x === 'object' && (Array.isArray(x) ? x.length : Object.keys(x).length)) return ind + k + ':\n' + toYaml(x, Array.isArray(x) ? ind : ind + '  ');
-        return ind + k + ': ' + (x && typeof x === 'object' ? (Array.isArray(x) ? '[]' : '{}') : yscalar(x));
+        return ind + k + ': ' + (x && typeof x === 'object' ? (Array.isArray(x) ? '[]' : '{}') : yscalar(x, ind));
       }).join('\n');
     }
     return ind + yscalar(v);

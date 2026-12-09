@@ -2050,3 +2050,63 @@ VISUALS['inc-big-configmap'] = {
     ],
   },
 };
+
+VISUALS['inc-webhook-deadlock'] = {
+  t: 'Chowkidaar ne khud ko roka', scene: {
+    nodes: [
+      { id: 'rs', col: 0, row: 0, icon: '📦', label: 'naya guard Pod' },
+      { id: 'api', col: 1, row: 0, icon: '🏛️', label: 'API server' },
+      { id: 'guard', col: 2, row: 0, icon: '🛂', label: 'policy-guard' },
+    ],
+    steps: [
+      { from: 'rs', to: 'api', label: 'Pod banao', say: 'Upgrade script ne guard ke saare Pods band kiye. ReplicaSet naya guard Pod banana chahta hai.', tone: 'info' },
+      { from: 'api', to: 'guard', label: 'poochho', say: 'platform namespace par bhi policy label hai. API pehle guard se poochhti hai. Guard band: connection refused. failurePolicy Fail, toh Pod mana.', tone: 'bad' },
+      { from: 'api', to: 'guard', label: 'NotIn platform', say: 'Guard ka namespace selector se bahar. Naya guard Pod bina poochhe bana. Guard chala, toh payments ke Pods bhi bane.', tone: 'good' },
+    ],
+  },
+};
+
+VISUALS['inc-job-lost-logs'] = {
+  t: 'Job fail, logs gayab', scene: {
+    nodes: [
+      { id: 'job', col: 0, row: 0, icon: '🧾', label: 'ledger-migrate' },
+      { id: 'pod', col: 1, row: 0, icon: '📦', label: 'Job ka Pod' },
+      { id: 'logs', col: 2, row: 0, icon: '📜', label: 'logs' },
+    ],
+    steps: [
+      { from: 'job', to: 'pod', label: 'OnFailure', say: 'Container fail hua, usi Pod mein restart. Teen baar fail.', tone: 'info' },
+      { from: 'pod', to: 'logs', label: 'delete', say: 'backoffLimit poora. job-controller ne Pod delete kiya, logs ke saath. Error kisi ne nahi dekha.', tone: 'bad' },
+      { from: 'pod', to: 'logs', label: 'Never', say: 'restartPolicy Never: har try ka naya Pod, fail Pod bacha. Logs mein asli error mila: DB host ka naam galat.', tone: 'good' },
+    ],
+  },
+};
+
+VISUALS['inc-limitrange-oom'] = {
+  t: 'Bina likhi limit', scene: {
+    nodes: [
+      { id: 'lr', col: 0, row: 0, icon: '📏', label: 'LimitRange' },
+      { id: 'pod', col: 1, row: 0, icon: '🧠', label: 'risk-scorer v8' },
+      { id: 'mem', col: 2, row: 0, icon: '💾', label: 'model 220Mi' },
+    ],
+    steps: [
+      { from: 'lr', to: 'pod', label: '128Mi', say: 'File mein limit nahi likhi. LimitRange ne naye Pod mein chupchaap 128Mi daal diya.', tone: 'info' },
+      { from: 'pod', to: 'mem', label: 'OOMKilled', say: 'Model load hote hi 220Mi. Limit 128Mi. Kernel ne container maara, baar-baar.', tone: 'bad' },
+      { from: 'pod', to: 'mem', label: '256Mi / 384Mi', say: 'File mein apni memory request aur limit likhi. Ab LimitRange memory ki default nahi daalti. v8 chal gaya.', tone: 'good' },
+    ],
+  },
+};
+
+VISUALS['inc-peer-dns'] = {
+  t: 'Quorum ka gol ghera', scene: {
+    nodes: [
+      { id: 'pod', col: 0, row: 0, icon: '🗳️', label: 'ledger-raft-0' },
+      { id: 'dns', col: 1, row: 1, icon: '📇', label: 'headless DNS' },
+      { id: 'peer', col: 2, row: 0, icon: '🗳️', label: 'ledger-raft-1' },
+    ],
+    steps: [
+      { from: 'pod', to: 'dns', label: 'peer kahan?', say: 'Pod ko 2 peers chahiye. DNS mein sirf Ready Pods ke naam hote hain. Koi Ready nahi: NXDOMAIN.', tone: 'bad' },
+      { from: 'dns', to: 'peer', label: 'gol ghera', say: 'Ready hone ke liye quorum chahiye. Quorum ke liye DNS. DNS ke liye Ready. Koi aage nahi badhta.', tone: 'info' },
+      { from: 'pod', to: 'peer', label: 'publish', say: 'Headless Service par publishNotReadyAddresses: true. Peers mile, quorum bana, Pods Ready. Apps wali Service waisi hi.', tone: 'good' },
+    ],
+  },
+};

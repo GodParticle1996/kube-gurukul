@@ -152,6 +152,19 @@ kubectl delete crd reports.chaipay.io --ignore-not-found` },
   { id: '47-big-configmap', num: '47', icon: '📜', title: 'Rules badi, CI ruka', mins: 10,
     concept: 'Client-side vs server-side apply', decision: 'Apply ki chhupi copy kahan rehti hai?', levels: ['inc-big-configmap'], trees: [],
     start: './setup.sh                 # v1 rules, raat ka hotfix, CI ki nayi file\n./deploy.sh                # CI ka deploy step' },
+  { id: '48-webhook-deadlock', num: '48', icon: '🛂', title: 'Chowkidaar ne khud ko roka', mins: 15,
+    concept: 'Admission webhook aur failurePolicy', decision: 'Webhook kin namespaces ko jaanche?', levels: ['inc-webhook-deadlock'], trees: [],
+    start: './setup.sh                 # guard (TLS, openssl chahiye) + webhook + guard ka upgrade + pay-api v2\n./guard-upgrade.sh         # fix ke baad: guard ka upgrade dobara',
+    cleanup: './cleanup.sh               # pehle webhook (cluster-wide) hatao, phir namespaces (zaroori!)' },
+  { id: '49-job-lost-logs', num: '49', icon: '🧾', title: 'Job fail, logs gayab', mins: 10,
+    concept: 'Job restartPolicy aur backoffLimit', decision: 'Fail Pod aur uske logs bachenge?', levels: ['inc-job-lost-logs'], trees: [],
+    start: './setup.sh                 # DB + migration Job (fail hone tak ruko, ~1 min)' },
+  { id: '50-limitrange-oom', num: '50', icon: '📏', title: 'Bina likhi limit', mins: 10,
+    concept: 'LimitRange ki default limit', decision: 'Container ki limit kahan se aati hai?', levels: ['inc-limitrange-oom'], trees: [],
+    start: './setup.sh                 # risk-scorer v7, platform ki LimitRange, phir CI ka v8' },
+  { id: '51-peer-dns', num: '51', icon: '🗳️', title: 'Quorum ka gol ghera', mins: 10,
+    concept: 'Headless Service aur publishNotReadyAddresses', decision: 'Peers ko DNS, apps ko sirf Ready Pods?', levels: ['inc-peer-dns'], trees: [],
+    start: './setup.sh                 # 3-Pod ledger-raft (teeno ek saath shuru)' },
 ];
 
 KG.realLabsForLevel = levelId => KG.realLabs.filter(l => (l.levels || []).includes(levelId));
@@ -201,7 +214,7 @@ KG.realLabsForLevel = levelId => KG.realLabs.filter(l => (l.levels || []).includ
       <p>Simulator mein seekha, ab <b>kind</b> cluster par karo. Har lab ek toota hua production scenario hai —
       tum diagnose + fix karte ho, aur <code>./verify.sh</code> batata hai sach mein theek hua ya nahi
       (❌ par <b>hint</b>, jawab nahi). ${KG.realLabs.filter(l => !l.untested).length} labs asli 3-node kind cluster par test kiye gaye hain
-      (labs 01–19: 2026-11-24, labs 20–23: 2026-12-03, labs 24–31: 2026-12-04, labs 32–35: 2026-12-05, labs 36–39: 2026-12-06, labs 40–47: 2026-12-07 aur 08 — Kubernetes v1.37, Helm 4).${KG.realLabs.some(l => l.untested) ? ' <b>🧪 Naya</b> likhe labs jo abhi test nahi hue, unke card par yeh saaf likha hai.' : ''}</p>
+      (labs 01–19: 2026-11-24, labs 20–23: 2026-12-03, labs 24–31: 2026-12-04, labs 32–35: 2026-12-05, labs 36–39: 2026-12-06, labs 40–47: 2026-12-07 aur 08, labs 48–51: 2026-12-08 — Kubernetes v1.37, Helm 4).${KG.realLabs.some(l => l.untested) ? ' <b>🧪 Naya</b> likhe labs jo abhi test nahi hue, unke card par yeh saaf likha hai.' : ''}</p>
       <div class="dd-how"><span>✅ ${done.length}/${KG.realLabs.length} labs ho gaye</span><span>⏱️ har lab 10–25 min</span><span>🧠 ek baar mein ek lab</span></div>`));
 
     wrap.appendChild(cmdBlock('⚡ Ek baar ka setup (Docker + kind + kubectl chahiye)', 'cd kube-gurukul/real-labs\n./setup.sh            # 3-node kind cluster + metrics-server\nkubectl get nodes'));

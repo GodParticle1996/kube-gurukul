@@ -1,0 +1,26 @@
+apiVersion: v1
+kind: Namespace
+metadata: {name: lab49}
+---
+# ledger ka database (lab mein ek chhota stand-in server)
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: ledger-pg, namespace: lab49}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: ledger-pg}}
+  template:
+    metadata: {labels: {app: ledger-pg}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: pg
+        image: python:3.12-alpine
+        command: ["python3", "-m", "http.server", "5432"]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: ledger-pg, namespace: lab49}
+spec:
+  selector: {app: ledger-pg}
+  ports: [{port: 5432}]

@@ -3,8 +3,8 @@
 **Simulator mein seekha, ab asli cluster par karo.** Har lab ek *toota hua* production scenario hai:
 tum diagnose karte ho, fix karte ho, aur `./verify.sh` batata hai ki sach mein theek hua — ❌ par **hint** milta hai, jawab nahi.
 
-> ✅ **Saare 47 labs** ek asli 3-node **kind** cluster par chala ke test kiye gaye hain — broken state, beech ke fixes,
-> solution, aur `verify.sh` (fix se pehle ❌, baad mein ✅). Labs 20–23 (🚨 Prod Incidents) ka test: **2026-12-03**, labs 24–31: **2026-12-04**, labs 32–35: **2026-12-05**, labs 36–39: **2026-12-06**, labs 40–47: **2026-12-07 aur 08** (har doosra sahi fix aur lubhaane wale galat fix bhi). Labs 01–19 ka aakhri poora test: **2026-11-24** — kind v0.33.0,
+> ✅ **Saare 51 labs** ek asli 3-node **kind** cluster par chala ke test kiye gaye hain — broken state, beech ke fixes,
+> solution, aur `verify.sh` (fix se pehle ❌, baad mein ✅). Labs 20–23 (🚨 Prod Incidents) ka test: **2026-12-03**, labs 24–31: **2026-12-04**, labs 32–35: **2026-12-05**, labs 36–39: **2026-12-06**, labs 40–47: **2026-12-07 aur 08**, labs 48–51: **2026-12-08 aur 09** (har doosra sahi fix aur lubhaane wale galat fix bhi). Labs 01–19 ka aakhri poora test: **2026-11-24** — kind v0.33.0,
 > Kubernetes v1.37.0, kubectl v1.37.2, Helm v4.3.2, Docker 29.1.3. (Lab 01–15 pehle Kubernetes v1.32 par bhi chale the.)
 
 
@@ -89,6 +89,10 @@ kubectl label node minikube-m03 gurukul/zone=zone-b disktype=ssd
 | 45 | [DB chhinka, API mari](45-liveness-db/) | Liveness vs readiness | Yeh check restart karwaye ya sirf traffic roke? |
 | 46 | [Disk node se bandhi](46-local-pv/) | Local volume aur node affinity | Data node ke saath bandha hai, toh Pod kahan jaayega? |
 | 47 | [Rules badi, CI ruka](47-big-configmap/) | Client-side vs server-side apply | Apply ki chhupi copy kahan rehti hai? |
+| 48 | [Chowkidaar ne khud ko roka](48-webhook-deadlock/) | Admission webhook ka selector | Webhook ka apna Pod kaun jaanchega? (`openssl` chahiye; baad mein `./cleanup.sh` zaroor) |
+| 49 | [Job fail, logs gayab](49-job-lost-logs/) | Job restartPolicy aur backoffLimit | Fail Pod (logs ke saath) bachta hai ya delete hota hai? |
+| 50 | [Bina likhi limit](50-limitrange-oom/) | LimitRange ki chhupi default | Limit file mein nahi, toh aayi kahan se? |
+| 51 | [Quorum ka gol ghera](51-peer-dns/) | Headless Service aur publishNotReadyAddresses | Not Ready Pod ka naam DNS mein hota hai? |
 
 **Suggested order:** 01 → 02 → 03 → 04 → 05 (troubleshooting ki neev) · phir jo production mein chahiye.
 Lab 16–19 app ke **🛠️ Day-2 Ops** aur **🛡️ Security** tracks ke saath chalte hain — pehle woh level khelo, phir lab.

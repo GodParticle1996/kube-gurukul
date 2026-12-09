@@ -1,0 +1,14 @@
+# CI ki raat wali release: pay-api v2
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: pay-api, namespace: lab48}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: pay-api}}
+  template:
+    metadata: {labels: {app: pay-api, team: payments}}
+    spec:
+      containers:
+      - name: api
+        image: nginx:1.27-alpine
+        env: [{name: RELEASE, value: v2}]

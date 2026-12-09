@@ -1,0 +1,234 @@
+{
+ "inc-webhook-deadlock|t0": [
+  "kubectl get pods",
+  "kubectl rollout status deploy/pay-api --timeout=10s",
+  "kubectl get rs",
+  "kubectl describe rs pay-api-69f7484fb8",
+  "kubectl describe deploy pay-api",
+  "kubectl get events",
+  "kubectl -n platform get pods",
+  "kubectl -n platform get deploy",
+  "kubectl -n platform get rs",
+  "kubectl -n platform describe rs",
+  "kubectl -n platform describe deploy policy-guard",
+  "kubectl -n platform get events",
+  "kubectl -n platform logs deploy/policy-guard",
+  "kubectl get svc -n platform",
+  "kubectl -n platform get endpointslices",
+  "kubectl -n platform rollout restart deploy/policy-guard",
+  "kubectl -n platform get rs",
+  "kubectl -n platform scale deploy/policy-guard --replicas=2",
+  "kubectl -n platform get pods",
+  "kubectl -n platform scale deploy/policy-guard --replicas=1",
+  "kubectl describe validatingwebhookconfiguration policy-guard",
+  "kubectl get validatingwebhookconfiguration policy-guard -o yaml",
+  "kubectl get ns --show-labels",
+  "kubectl run probe --image=busybox:1.36 --dry-run=server",
+  "kubectl patch validatingwebhookconfiguration policy-guard --type=json -p '[{\"op\":\"replace\",\"path\":\"/webhooks/0/failurePolicy\",\"value\":\"Ignore\"}]'",
+  "kubectl -n platform get pods",
+  "kubectl rollout status deploy/pay-api",
+  "kubectl run probe --image=busybox:1.36 --dry-run=server",
+  "./guard-upgrade.sh",
+  "kubectl patch validatingwebhookconfiguration policy-guard --type=json -p '[{\"op\":\"replace\",\"path\":\"/webhooks/0/failurePolicy\",\"value\":\"Fail\"}]'",
+  "./guard-upgrade.sh",
+  "kubectl label ns payments chaipay.io/policy-",
+  "kubectl run probe --image=busybox:1.36 --dry-run=server",
+  "kubectl label ns payments chaipay.io/policy=enforced",
+  "kubectl label ns platform kubernetes.io/metadata.name=x --overwrite",
+  "kubectl label ns platform chaipay.io/policy=off",
+  "kubectl get ns platform --show-labels",
+  {
+   "edit": "policy-guard-webhook.yaml",
+   "change": [
+    [
+     "    matchLabels:\n      chaipay.io/policy: enforced\n",
+     "    matchLabels:\n      chaipay.io/policy: enforced\n    matchExpressions:\n    - key: kubernetes.io/metadata.name\n      operator: NotIn\n"
+    ]
+   ]
+  },
+  "kubectl apply -f policy-guard-webhook.yaml",
+  {
+   "edit": "policy-guard-webhook.yaml",
+   "change": [
+    [
+     "      operator: NotIn\n",
+     "      operator: NotIn\n      values: [\"platform\"]\n"
+    ]
+   ]
+  },
+  "kubectl apply -f policy-guard-webhook.yaml",
+  "kubectl -n platform get pods",
+  "kubectl describe validatingwebhookconfiguration policy-guard",
+  "./guard-upgrade.sh",
+  "kubectl rollout status deploy/pay-api"
+ ],
+ "inc-job-lost-logs|t0": [
+  "kubectl get jobs",
+  "kubectl get pods",
+  "kubectl logs job/ledger-migrate",
+  "kubectl describe job ledger-migrate",
+  "kubectl get events",
+  "kubectl logs ledger-migrate-5qgkh",
+  "kubectl patch job ledger-migrate -p '{\"spec\":{\"backoffLimit\":6}}'",
+  "kubectl get jobs",
+  "kubectl set env job/ledger-migrate DB_HOST=ledger-pg",
+  {
+   "edit": "ledger-migrate.yaml",
+   "change": [
+    [
+     "value: ledger-db",
+     "value: ledger-pg"
+    ]
+   ]
+  },
+  "kubectl apply -f ledger-migrate.yaml",
+  {
+   "edit": "ledger-migrate.yaml",
+   "change": [
+    [
+     "value: ledger-pg",
+     "value: ledger-db"
+    ]
+   ]
+  },
+  "kubectl get svc",
+  "kubectl create service clusterip ledger-db --tcp=5432:5432",
+  "kubectl delete job ledger-migrate",
+  "kubectl apply -f ledger-migrate.yaml",
+  "kubectl get jobs",
+  "kubectl delete svc ledger-db",
+  {
+   "edit": "ledger-migrate.yaml",
+   "change": [
+    [
+     "restartPolicy: OnFailure",
+     "restartPolicy: Always"
+    ]
+   ]
+  },
+  "kubectl delete job ledger-migrate",
+  "kubectl apply -f ledger-migrate.yaml",
+  {
+   "edit": "ledger-migrate.yaml",
+   "change": [
+    [
+     "restartPolicy: Always",
+     "restartPolicy: Never"
+    ]
+   ]
+  },
+  "kubectl apply -f ledger-migrate.yaml",
+  "kubectl get pods",
+  "kubectl logs job/ledger-migrate",
+  {
+   "edit": "ledger-migrate.yaml",
+   "change": [
+    [
+     "value: ledger-db",
+     "value: ledger-pg"
+    ]
+   ]
+  },
+  "kubectl delete job ledger-migrate",
+  "kubectl apply -f ledger-migrate.yaml",
+  "kubectl logs job/ledger-migrate"
+ ],
+ "inc-limitrange-oom|t0": [
+  "kubectl get pods",
+  "kubectl rollout status deploy/risk-scorer --timeout=10s",
+  "kubectl describe pod risk-scorer-5fb9f65d97-npcdz",
+  "kubectl logs risk-scorer-5fb9f65d97-npcdz --previous",
+  "kubectl get limitrange",
+  "kubectl describe limitrange platform-defaults",
+  "kubectl top pod",
+  "kubectl get rs",
+  "kubectl get events",
+  "kubectl set resources deploy/risk-scorer --requests=memory=256Mi",
+  "kubectl describe rs risk-scorer-5fb9f65d97",
+  "kubectl rollout status deploy/risk-scorer --timeout=10s",
+  "kubectl set resources deploy/risk-scorer --requests=memory=200Mi --limits=memory=200Mi",
+  "kubectl get pods",
+  "kubectl rollout status deploy/risk-scorer --timeout=10s",
+  "kubectl rollout undo deploy/risk-scorer",
+  "kubectl rollout status deploy/risk-scorer",
+  "kubectl get pods",
+  "kubectl delete pod risk-scorer-7f484449d4-6rbrm",
+  "kubectl get pods",
+  "kubectl delete limitrange platform-defaults",
+  "kubectl apply -f risk-scorer.yaml",
+  "kubectl rollout status deploy/risk-scorer",
+  "kubectl apply -f platform-defaults.yaml",
+  "kubectl rollout history deploy/risk-scorer",
+  {
+   "edit": "risk-scorer.yaml",
+   "change": [
+    [
+     "        readinessProbe:\n",
+     "        resources:\n          requests:\n            memory: 256Mi\n          limits:\n            memory: 384Mi\n        readinessProbe:\n"
+    ]
+   ]
+  },
+  "kubectl apply -f risk-scorer.yaml",
+  "kubectl get pods",
+  "kubectl rollout status deploy/risk-scorer"
+ ],
+ "inc-peer-dns|t0": [
+  "kubectl get pods",
+  "kubectl get sts",
+  "kubectl rollout status sts/ledger-raft --timeout=10s",
+  "kubectl describe sts ledger-raft",
+  "kubectl describe pod ledger-raft-0",
+  "kubectl logs ledger-raft-0 --tail=3",
+  "kubectl exec ledger-raft-0 -- nslookup ledger-raft-1.ledger-raft",
+  "kubectl exec ledger-raft-0 -- nslookup ledger-raft",
+  "kubectl exec ledger-raft-0 -- nslookup ledger-raft-1.ledger-raft.payments.svc.cluster.local",
+  "kubectl exec ledger-raft-0 -- nslookup ledger.payments.svc.cluster.local",
+  "kubectl get svc -o wide",
+  "kubectl describe svc ledger-raft",
+  "kubectl describe svc ledger",
+  "kubectl get endpointslices",
+  "kubectl get endpoints",
+  "kubectl get events",
+  "kubectl patch svc ledger -p '{\"spec\":{\"publishNotReadyAddresses\":true}}'",
+  "kubectl describe svc ledger",
+  "kubectl get pods",
+  "kubectl patch svc ledger -p '{\"spec\":{\"publishNotReadyAddresses\":false}}'",
+  "kubectl delete pod --all",
+  "kubectl get pods",
+  "kubectl rollout restart sts/ledger-raft",
+  "kubectl logs ledger-raft-0",
+  "kubectl patch sts ledger-raft --type=json -p '[{\"op\":\"remove\",\"path\":\"/spec/template/spec/containers/0/readinessProbe\"}]'",
+  "kubectl get pods",
+  "kubectl logs ledger-raft-0",
+  "kubectl rollout history sts/ledger-raft",
+  "kubectl rollout undo sts/ledger-raft",
+  "kubectl get pods",
+  "kubectl rollout history sts/ledger-raft",
+  "kubectl rollout status sts/ledger-raft --timeout=10s",
+  {
+   "edit": "ledger-raft-svc.yaml",
+   "change": [
+    [
+     "spec:\n  clusterIP: None\n",
+     "spec:\n  clusterIP: 10.96.200.20\n"
+    ]
+   ]
+  },
+  "kubectl apply -f ledger-raft-svc.yaml",
+  {
+   "edit": "ledger-raft-svc.yaml",
+   "change": [
+    [
+     "spec:\n  clusterIP: 10.96.200.20\n",
+     "spec:\n  clusterIP: None\n  publishNotReadyAddresses: true\n"
+    ]
+   ]
+  },
+  "kubectl apply -f ledger-raft-svc.yaml",
+  "kubectl get pods",
+  "kubectl exec ledger-raft-0 -- nslookup ledger-raft-1.ledger-raft.payments.svc.cluster.local",
+  "kubectl get svc ledger-raft -o yaml",
+  "kubectl get endpoints",
+  "kubectl rollout status sts/ledger-raft"
+ ]
+}

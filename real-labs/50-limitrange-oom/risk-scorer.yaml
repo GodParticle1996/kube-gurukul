@@ -1,0 +1,26 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: risk-scorer, namespace: lab50}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: risk-scorer}}
+  template:
+    metadata: {labels: {app: risk-scorer}}
+    spec:
+      containers:
+      - name: scorer
+        image: python:3.12-alpine
+        env: [{name: MODEL_VERSION, value: "v8"}]
+        command: ["python", "-c"]
+        args:
+        - |
+          import os, time, http.server
+          print("risk-scorer", os.environ["MODEL_VERSION"], ": model load ho raha hai (~200 MB)", flush=True)
+          model = b"w" * (200 * 1024 * 1024)
+          print("model ready, port 8080", flush=True)
+          class H(http.server.BaseHTTPRequestHandler):
+              def do_GET(self):
+                  self.send_response(200); self.end_headers(); self.wfile.write(b"score 0.12\n")
+              def log_message(self, *a): pass
+          http.server.HTTPServer(("", 8080), H).serve_forever()
+        readinessProbe: {tcpSocket: {port: 8080}, periodSeconds: 3}

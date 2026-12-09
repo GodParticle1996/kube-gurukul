@@ -440,7 +440,7 @@ KG.renderers.terminal = function renderTerminal(stage, arena, onDone) {
       tip(`Is mission mein yeh roop chalta hai:  ${same[0]}`);
       return;
     }
-    print('err', `Is mission mein '${what}' ki zaroorat nahi hai (scripted nahi hai).`);
+    print('err', `Is mission mein '${what}' ka yeh roop scripted nahi hai.`);
     if (shapes.length) tip(`Is mission mein kaam aane wale commands: ${shapes.map(x => x.trim()).join('  ·  ')}`);
   }
 
@@ -772,6 +772,9 @@ KG.renderers.terminal = function renderTerminal(stage, arena, onDone) {
       if (m) {
         if (r.mutate) r.mutate(sim, m);
         const text = typeof r.out === 'function' ? r.out(sim, m) : r.out;
+        // {pass:true} → yeh rule is command ka nahi, aage dekho; {unscripted:'kubectl x'} → object maujood hai, par yeh roop scripted nahi.
+        if (text && typeof text === 'object' && text.pass) continue;
+        if (text && typeof text === 'object' && text.unscripted) { notScripted(norm, text.unscripted); return; }
         if (text && typeof text === 'object' && text.err) print('err', text.err);
         else if (text) print(r.err ? 'err' : 'ok', text);
         return;
@@ -844,7 +847,8 @@ KG.renderers.terminal = function renderTerminal(stage, arena, onDone) {
       if (!f) { print('err', `${toks[0] === fname ? 'bash' : toks[0]}: ${fname}: No such file or directory ('ls' se files dekho)`); return; }
       if (!/\.sh$/.test(fname)) { print('err', `${fname}: line 1: apiVersion:: command not found — yeh YAML hai, script nahi. Lagane ke liye: kubectl apply -f ${fname}`); return; }
       const msg = f.apply(sim, undefined, undefined, scriptArgs);
-      print('ok', msg || `${fname} chal gayi`);
+      if (msg && typeof msg === 'object' && msg.err) print('err', msg.err);   // script ka error (jaise rollout timeout) laal mein
+      else print('ok', msg || `${fname} chal gayi`);
       return;
     }
     // helm commands helmsim.js sambhalta hai
@@ -951,7 +955,9 @@ KG.renderers.terminal = function renderTerminal(stage, arena, onDone) {
           text = evs.length ? evs.join('\n') : 'No events found.';
         } else {
           const t = genericTable(kind, names.length ? pick(list(kind)) : null, { wide, labelCols });
-          text = (t == null || (!list(kind).length && !dynamic)) ? 'No resources found.' : t;
+          // kind: namespace wali cheez khaali → "No resources found in X namespace."; cluster-wide (nodes, pv…) → "No resources found"
+          const empty = /^(?:nodes|pvs|persistentvolumes|namespaces|storageclasses|clusterroles|clusterrolebindings|ingressclasses|priorityclasses|nodepools|ec2nodeclasses|nodeclaims)$/.test(kind) ? 'No resources found' : `No resources found in ${NSNAME} namespace.`;
+          text = (t == null || (!list(kind).length && !dynamic)) ? empty : t;
         }
         blocks.push(kinds.length > 1 ? `── ${kind} ──\n${text}` : text);
       }
@@ -1073,7 +1079,15 @@ KG.renderers.terminal = function renderTerminal(stage, arena, onDone) {
           return;
         }
       }
-      const msg = f.apply(sim, text, docs);
+      // --dry-run=server|client: API jaanch karti hai par kuch nahi badalta (kind: "… configured (server dry run)").
+      const dry = (toks.find(t => /^--dry-run=/.test(t)) || (toks.includes('--dry-run') ? '--dry-run=' + toks[toks.indexOf('--dry-run') + 1] : '')).split('=')[1];
+      const saved = dry ? KG.cloneCluster(sim.cluster) : null;
+      let msg = f.apply(sim, text, docs);
+      if (dry) {
+        sim.cluster = saved;
+        const tag = dry === 'server' ? ' (server dry run)' : ' (dry run)';
+        if (typeof msg === 'string') msg = msg.split('\n').map(l => /^\S+\/\S+ (?:configured|created|unchanged)$/.test(l) ? l + tag : l).join('\n');
+      }
       if (msg && typeof msg === 'object' && msg.err) print('err', msg.err);
       else print('ok', msg || `${fname} applied`);
       return;
@@ -1106,7 +1120,8 @@ KG.renderers.terminal = function renderTerminal(stage, arena, onDone) {
       } else if (kind === 'nodes') {
         // asli header (kubectl v1.32): NAME CPU(cores) CPU(%) MEMORY(bytes) MEMORY(%)
         const rows = [['NAME', 'CPU(cores)', 'CPU(%)', 'MEMORY(bytes)', 'MEMORY(%)']];
-        only(list('nodes')).forEach(n => {
+        // controllerMission ke nodes (nodeInventory) mein naam metadata.name mein hota hai.
+        list('nodes').map(n => ({ ...n, name: n.name ?? n.metadata?.name })).filter(n => !args[1] || n.name === args[1] || n.name.startsWith(args[1])).forEach(n => {
           const [c, m] = (n.top || '18% 42%').split(' ');
           const cores = Math.round(parseFloat(c) / 100 * (n.cpu || 4) * 1000) + 'm';
           const bytes = Math.round(parseFloat(m) / 100 * (n.mem || 16) * 1024) + 'Mi';

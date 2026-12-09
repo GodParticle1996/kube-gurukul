@@ -1,0 +1,25 @@
+# Raat ki release ka migration: schema v42.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ledger-migrate
+  namespace: lab49
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+      - name: migrate
+        image: busybox:1.36
+        env:
+        - name: DB_HOST
+          value: ledger-db
+        command: ["sh", "-c"]
+        args:
+        - |
+          ns=$(cat /var/run/secrets/kubernetes.io/serviceaccount/namespace)
+          echo "migration v42 shuru: DB_HOST=$DB_HOST"
+          if ! nslookup "$DB_HOST.$ns.svc.cluster.local" >/dev/null 2>&1; then echo "ERROR: DB host $DB_HOST nahi mila"; exit 1; fi
+          echo "step 1/2: upi_handle column ✓"; sleep 2
+          echo "step 2/2: index ✓"; echo "migration v42 poori"

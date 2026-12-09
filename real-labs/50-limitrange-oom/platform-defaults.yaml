@@ -1,0 +1,9 @@
+# Platform team ki namespace defaults: jo container limit na likhe, use yeh milti hai.
+apiVersion: v1
+kind: LimitRange
+metadata: {name: platform-defaults, namespace: lab50}
+spec:
+  limits:
+  - type: Container
+    default: {memory: 128Mi, cpu: 500m}
+    defaultRequest: {memory: 64Mi, cpu: 100m}

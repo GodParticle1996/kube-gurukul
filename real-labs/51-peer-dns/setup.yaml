@@ -1,0 +1,54 @@
+apiVersion: v1
+kind: Namespace
+metadata: {name: lab51}
+---
+# Peers aapas mein isi headless Service ke DNS naam se milte hain: ledger-raft-0.ledger-raft...
+apiVersion: v1
+kind: Service
+metadata: {name: ledger-raft, namespace: lab51}
+spec:
+  clusterIP: None
+  selector: {app: ledger-raft}
+  ports: [{name: peer, port: 7000}]
+---
+# Apps (clients) is Service se ledger ko bulate hain.
+apiVersion: v1
+kind: Service
+metadata: {name: ledger, namespace: lab51}
+spec:
+  selector: {app: ledger-raft}
+  ports: [{name: api, port: 8080}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: ledger-raft, namespace: lab51}
+spec:
+  serviceName: ledger-raft
+  replicas: 3
+  podManagementPolicy: Parallel
+  selector: {matchLabels: {app: ledger-raft}}
+  template:
+    metadata: {labels: {app: ledger-raft}}
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+      - name: raft
+        image: busybox:1.36
+        command: ["sh", "-c"]
+        args:
+        - |
+          trap 'exit 0' TERM
+          ns=$(cat /var/run/secrets/kubernetes.io/serviceaccount/namespace)
+          while true; do
+            n=0
+            for i in 0 1 2; do nslookup ledger-raft-$i.ledger-raft.$ns.svc.cluster.local >/dev/null 2>&1 && n=$((n+1)); done
+            if [ $n -ge 2 ]; then
+              [ -f /tmp/ready ] || echo "quorum mila: $n/3 peers. Leader election ho gaya."
+              touch /tmp/ready
+            else
+              rm -f /tmp/ready; echo "peers mile: $n/3. Quorum ke liye 2 chahiye. Ruk raha hoon..."
+            fi
+            sleep 5 & wait $!
+          done
+        # Ready = quorum mil gaya. Tabhi clients (Service ledger) ko traffic bhejo.
+        readinessProbe: {exec: {command: [cat, /tmp/ready]}, periodSeconds: 3}

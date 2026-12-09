@@ -1,0 +1,64 @@
+{
+ "inc-webhook-deadlock|t0": [
+  "kubectl describe rs pay-api-69f7484fb8",
+  "kubectl -n platform describe rs",
+  "kubectl get ns --show-labels",
+  "kubectl label ns platform chaipay.io/policy-",
+  "kubectl -n platform get pods",
+  "./guard-upgrade.sh",
+  "kubectl label ns platform chaipay.io/policy=enforced",
+  "./guard-upgrade.sh",
+  "kubectl patch validatingwebhookconfiguration policy-guard --type=json -p '[{\"op\":\"add\",\"path\":\"/webhooks/0/objectSelector\",\"value\":{\"matchExpressions\":[{\"key\":\"app\",\"operator\":\"NotIn\",\"values\":[\"policy-guard\"]}]}}]'",
+  "kubectl -n platform get pods",
+  "kubectl describe validatingwebhookconfiguration policy-guard",
+  "kubectl run probe --image=busybox:1.36 --dry-run=server",
+  "./guard-upgrade.sh",
+  "kubectl rollout status deploy/pay-api"
+ ],
+ "inc-job-lost-logs|t0": [
+  "kubectl describe job ledger-migrate",
+  {
+   "edit": "ledger-migrate.yaml",
+   "change": [
+    [
+     "restartPolicy: OnFailure",
+     "restartPolicy: Never"
+    ]
+   ]
+  },
+  "kubectl replace --force -f ledger-migrate.yaml",
+  "kubectl logs job/ledger-migrate",
+  {
+   "edit": "ledger-migrate.yaml",
+   "change": [
+    [
+     "value: ledger-db",
+     "value: ledger-pg"
+    ]
+   ]
+  },
+  "kubectl replace --force -f ledger-migrate.yaml",
+  "kubectl get jobs"
+ ],
+ "inc-limitrange-oom|t0": [
+  "kubectl describe pod risk-scorer-5fb9f65d97-npcdz",
+  "kubectl top pod",
+  {
+   "edit": "risk-scorer.yaml",
+   "change": [
+    [
+     "        readinessProbe:\n",
+     "        resources:\n          limits:\n            memory: 512Mi\n        readinessProbe:\n"
+    ]
+   ]
+  },
+  "kubectl apply -f risk-scorer.yaml",
+  "kubectl rollout status deploy/risk-scorer"
+ ],
+ "inc-peer-dns|t0": [
+  "kubectl logs ledger-raft-0",
+  "kubectl exec ledger-raft-0 -- nslookup ledger-raft-2.ledger-raft.payments.svc.cluster.local",
+  "kubectl patch svc ledger-raft -p '{\"spec\":{\"publishNotReadyAddresses\":true}}'",
+  "kubectl logs ledger-raft-0 --tail=2"
+ ]
+}

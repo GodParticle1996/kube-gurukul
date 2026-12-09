@@ -68,6 +68,10 @@
   }
   const getYAML = (kind, name, output) => rule(`get ${kind}[ /]${name} (?:-o[ =]?|--output[ =])yaml`, output);
   const format = doc => KG.gotpl.toYaml(doc);
+  // Go ka json.Marshal (map): har level par keys sorted, koi space nahi — jaise last-applied-configuration mein.
+  const goJSON = v => Array.isArray(v) ? '[' + v.map(goJSON).join(',') + ']'
+    : v && typeof v === 'object' ? '{' + Object.keys(v).filter(k => v[k] !== undefined).sort().map(k => JSON.stringify(k) + ':' + goJSON(v[k])).join(',') + '}'
+    : JSON.stringify(v);
   const podSpec = doc => (doc.kind === 'CronJob' ? doc.spec?.jobTemplate?.spec : doc.spec)?.template?.spec;
   const main = c => podSpec(c.manifest).containers[0];
   const binary = text => Array.from(new TextEncoder().encode(text), byte => String.fromCharCode(byte)).join('');
@@ -107,7 +111,7 @@
     const extra = (obj, allowed) => Object.keys(obj || {}).find(k => !allowed.includes(k));
     const invalid = msg => `The ${doc.kind} "${doc.metadata.name}" is invalid: ${msg}`;
     const topKeys = doc.kind === 'Secret' ? ['type','data','stringData','immutable'] : doc.kind === 'ConfigMap' ? ['data','binaryData','immutable'] :
-      doc.kind === 'RoleBinding' ? ['subjects','roleRef'] : ['spec'];
+      doc.kind === 'RoleBinding' ? ['subjects','roleRef'] : doc.kind === 'ValidatingWebhookConfiguration' ? ['webhooks'] : ['spec'];
     const field = extra(doc, ['apiVersion','kind','metadata', ...topKeys]);
     if (field) return strict(field);
     if (doc.kind === 'Secret' || doc.kind === 'ConfigMap') {
@@ -117,6 +121,27 @@
           if (typeof value !== 'string') return `Error from server (BadRequest): ${group} values must be strings`;
           if (doc.kind === 'Secret' && group === 'data' && !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value))
             return 'Error from server (BadRequest): illegal base64 data at input byte 0';
+        }
+      }
+      return '';
+    }
+    // kind v1.37 (batch 8): webhook ke asli errors — failurePolicy, selector operator, In/NotIn bina values.
+    if (doc.kind === 'ValidatingWebhookConfiguration') {
+      if (!Array.isArray(doc.webhooks)) return invalid('webhooks: Required value');
+      for (const [i, w] of doc.webhooks.entries()) {
+        const at = `webhooks[${i}]`;
+        const key = extra(w, ['name','clientConfig','rules','failurePolicy','matchPolicy','namespaceSelector','objectSelector','sideEffects','timeoutSeconds','admissionReviewVersions','matchConditions']);
+        if (key) return strict(at + '.' + key);
+        if (w.failurePolicy != null && !['Fail','Ignore'].includes(w.failurePolicy))
+          return invalid(`${at}.failurePolicy: Unsupported value: "${w.failurePolicy}": supported values: "Fail", "Ignore"`);
+        for (const sel of ['namespaceSelector','objectSelector']) {
+          const sk = extra(w[sel], ['matchLabels','matchExpressions']);
+          if (sk) return strict(`${at}.${sel}.${sk}`);
+          for (const [j, e] of (w[sel]?.matchExpressions || []).entries()) {
+            const ex = `${at}.${sel}.matchExpressions[${j}]`;
+            if (!['In','NotIn','Exists','DoesNotExist'].includes(e?.operator)) return invalid(`${ex}.operator: Invalid value: "${e?.operator ?? ''}": not a valid selector operator`);
+            if (['In','NotIn'].includes(e.operator) && !(e.values || []).length) return invalid(`${ex}.values: Required value: must be specified when \`operator\` is 'In' or 'NotIn'`);
+          }
         }
       }
       return '';
@@ -145,7 +170,7 @@
       if (sp.internalTrafficPolicy != null && !['Cluster','Local'].includes(sp.internalTrafficPolicy))
         return invalid(`spec.internalTrafficPolicy: Unsupported value: "${sp.internalTrafficPolicy}": supported values: "Cluster", "Local"`);
       if (original.spec?.clusterIP && sp.clusterIP != null && sp.clusterIP !== original.spec.clusterIP)
-        return invalid(`spec.clusterIPs[0]: Invalid value: []string{"${sp.clusterIP}"}: may not change once set`);
+        return invalid(`spec.clusterIPs[0]: Invalid value: ["${sp.clusterIP}"]: may not change once set`);   // kind v1.37 (batch 8, out-y)
       if (!Array.isArray(sp.ports) || !sp.ports.length) return invalid('spec.ports: Required value');
       for (const [i, p] of sp.ports.entries())
         if (!Number.isInteger(p?.port) || p.port < 1 || p.port > 65535) return invalid(`spec.ports[${i}].port: Invalid value: ${JSON.stringify(p?.port)}: must be between 1 and 65535, inclusive`);
@@ -168,14 +193,16 @@
             CurrentVolumeAttributesClassName: null, ModifyVolumeStatus: null, HealthStatus: null } }; });
       return invalid('spec.volumeClaimTemplates: Invalid value: ' + JSON.stringify(vct) + ': field is immutable');
     }
-    const job = doc.kind === 'CronJob';
-    const specKeys = job ? ['schedule','timeZone','suspend','concurrencyPolicy','jobTemplate','startingDeadlineSeconds','successfulJobsHistoryLimit','failedJobsHistoryLimit'] :
+    const job = doc.kind === 'CronJob' || doc.kind === 'Job';
+    const specKeys = doc.kind === 'CronJob' ? ['schedule','timeZone','suspend','concurrencyPolicy','jobTemplate','startingDeadlineSeconds','successfulJobsHistoryLimit','failedJobsHistoryLimit'] :
+      doc.kind === 'Job' ? ['parallelism','completions','activeDeadlineSeconds','podFailurePolicy','successPolicy','backoffLimit','backoffLimitPerIndex','maxFailedIndexes',
+        'selector','manualSelector','template','ttlSecondsAfterFinished','completionMode','suspend','podReplacementPolicy','managedBy'] :
       doc.kind === 'StatefulSet' ? ['replicas','selector','template','serviceName','updateStrategy','podManagementPolicy','volumeClaimTemplates','minReadySeconds','revisionHistoryLimit','persistentVolumeClaimRetentionPolicy','ordinals'] :
       doc.kind === 'DaemonSet' ? ['selector','template','updateStrategy','minReadySeconds','revisionHistoryLimit'] :
       ['replicas','selector','template','strategy','minReadySeconds','revisionHistoryLimit','paused','progressDeadlineSeconds'];
     const unknownSpec = extra(doc.spec, specKeys);
     if (unknownSpec) return strict('spec.' + unknownSpec);
-    const prefix = job ? 'spec.jobTemplate.spec.template.spec' : 'spec.template.spec';
+    const prefix = doc.kind === 'CronJob' ? 'spec.jobTemplate.spec.template.spec' : 'spec.template.spec';
     const ps = podSpec(doc);
     if (!Array.isArray(ps?.containers) || !ps.containers.length) return invalid(`${prefix}.containers: Required value`);
     if (ps.initContainers != null && !Array.isArray(ps.initContainers)) return invalid(`${prefix}.initContainers: expected an array`);
@@ -221,6 +248,10 @@
       if (Object.entries(doc.spec.selector?.matchLabels || {}).some(([k, v]) => labels[k] !== v))
         return invalid('spec.template.metadata.labels: Invalid value: ' + JSON.stringify(labels) + ': `selector` does not match template `labels`');
       if (doc.spec.replicas != null && (!Number.isInteger(doc.spec.replicas) || doc.spec.replicas < 0)) return invalid('spec.replicas: Invalid value: ' + JSON.stringify(doc.spec.replicas) + ': must be greater than or equal to 0');
+    } else if (doc.kind === 'Job') {
+      // kind v1.37 (batch 8): Job mein restartPolicy Always (ya khaali) → yahi error.
+      if (!['Never','OnFailure'].includes(ps.restartPolicy)) return invalid(`${prefix}.restartPolicy: Required value: valid values: "OnFailure", "Never"`);
+      if (doc.spec.backoffLimit != null && (!Number.isInteger(doc.spec.backoffLimit) || doc.spec.backoffLimit < 0)) return invalid('spec.backoffLimit: Invalid value: ' + JSON.stringify(doc.spec.backoffLimit) + ': must be greater than or equal to 0');
     } else {
       if (!['Never','OnFailure'].includes(ps.restartPolicy)) return invalid(`${prefix}.restartPolicy: Unsupported value: "${ps.restartPolicy || 'Always'}": supported values: "OnFailure", "Never"`);
       if (!['Allow','Forbid','Replace'].includes(doc.spec.concurrencyPolicy || 'Allow')) return invalid(`spec.concurrencyPolicy: Unsupported value: "${doc.spec.concurrencyPolicy}": supported values: "Allow", "Forbid", "Replace"`);
@@ -292,7 +323,7 @@
     const original = KG.yaml.parse(spec.source);
     const cluster = { ...spec.cluster, manifest: storedManifest(original), evidence: {}, fixedAt: null };
     function install(s, doc, verb = 'configured') {
-      const error = validateDoc(doc, original);
+      const error = validateDoc(doc, original) || spec.precheck?.(s, doc) || '';
       if (error) return bad(error);
       if (spec.manageDeletion && s.cluster.deleted) { s.cluster.deleted=false; verb='created'; }
       s.cluster.manifest = storedManifest(doc);
@@ -302,12 +333,28 @@
     }
     const files = { ...spec.files, [spec.file]: { editable: true, content: spec.source, desc: spec.fileDesc || 'ChaiPay ki release file',
       apply: (s, text, docs) => docs?.length === 1 ? install(s, docs[0]) : bad('error: ek manifest chahiye') } };
+    // Mission ke jaane-pehchaane objects ke naam (generic engine inhe nahi jaanta, isliye uske paas bhejna = jhootha NotFound).
+    const known = c => [...(c.pods || []), ...(c.deployments || []), ...(c.services || [])].flatMap(x => [x?.name, x?.labels?.['job-name']])
+      .concat(c.manifest?.metadata?.name, spec.names ? spec.names(c) : []).filter(Boolean);
     const responses = [...spec.reads, ...spec.writes(install), remote('(\\S+)', '(.+)', (s, m) => {
       const name = m[1].replace(/^(pod|deploy(?:ment)?|job|sts|statefulset|ds|daemonset)\//, '');
-      if (![...s.cluster.pods, ...(s.cluster.deployments || [])].some(p => p.name === name || p.labels?.['job-name'] === name))
-        return notFound('pods', name);
-      return missingTool(words(m[2])[0]);
+      if (!known(s.cluster).includes(name)) return notFound('pods', name);
+      // strict mission: image mein shell/tools hain (python, busybox) — "tool nahi mila" bolna galat hoga.
+      return spec.strict ? { unscripted: 'kubectl exec ' + words(m[2])[0] } : missingTool(words(m[2])[0]);
     })];
+    // strict: payments ke get/describe/logs/top jo kisi maujood object ka naam lete hain, par script mein nahi → saaf note.
+    if (spec.strict) responses.push({ re: /^kubectl (.+)$/, out: (s, m) => {
+      const a = words(m?.[1] || ''); let ns = 'payments';
+      for (let i = 0; i < a.length; i++) {
+        const g = a[i].match(/^(?:-n|--namespace)(?:=(.*))?$/);
+        if (g) { ns = g[1] ?? a[i + 1]; a.splice(i, g[1] != null ? 1 : 2); i--; }
+      }
+      if (ns !== 'payments' || !['get', 'describe', 'logs', 'top'].includes(a[0])) return { pass: true };
+      const names = new Set(known(s.cluster));
+      // strictTypes: in resource types ke baaki roop (-A, --show-labels, -o jsonpath…) bhi "scripted nahi" — jhootha khaali jawab nahi.
+      const types = spec.strictTypes ? new RegExp('^(?:' + spec.strictTypes + ')(?:\\.[\\w.]+)?(?:/.*)?$') : null;
+      return a.slice(1).some(x => names.has(x.replace(/^[\w.-]+\//, '')) || (types && types.test(x))) ? { unscripted: 'kubectl ' + a[0] } : { pass: true };
+    } });
     return { type: 'terminal', title: '🖥️ Terminal mein jaanch', goal: spec.goal, namespace: 'payments', cluster, responses, files,
       tasks: spec.tasks, success: KG.allOf(spec.tasks), hints: spec.hints, solution: spec.solution, why: spec.why, cause: spec.cause, successText: spec.successText };
   }
@@ -685,11 +732,19 @@
   }
   /* describePod(row, spec, opts) → kind v1.37 jaisa `kubectl describe pod` (format 2026-12-04 capture se).
      row = pod() wali row (name, labels, ip, node, ready, status, restarts); spec = Pod spec (containers, volumes …).
-     opts: { events: [[type, reason, age, from, message]], owner: 'ReplicaSet/x' | 'StatefulSet/x' | null,
+     opts: { events: [[type, reason, age, from, message]], owner: 'ReplicaSet/x' | 'StatefulSet/x' | null, annotations: ['k: v'], state: [State lines] (jaise CrashLoopBackOff), phase,
              waiting: 'ContainerCreating' (Pod Pending: khaali IP, khaali Container/Image ID, State Waiting),
              unscheduled: true (kisi node par nahi: Node <none>, na ID na State lines, sirf PodScheduled False) }
      spec.initContainers → "Init Containers:" hissa (chalne ke baad State Terminated / Completed / Exit Code 0).
      StatefulSet Pod: owner 'StatefulSet/ledger' + row.labels mein controller-revision-hash, pod-index, pod-name khud do. */
+  /* kubectl describeContainerPorts / HostPorts: "8080/TCP (http)" — naam ho toh brackets mein; comma ho toh label "Ports:" / "Host Ports:"
+     (kind v1.37, batch 9 out-n: "Ports: 8080/TCP (web), 9090/TCP (metrics)", "Host Port: 0/TCP (http)"). */
+  function portLines(c, hostNetwork) {
+    const fmt = (n, x) => n + '/' + (x.protocol || 'TCP') + (x.name ? ` (${x.name})` : '');
+    const ports = (c.ports || []).map(x => fmt(x.containerPort, x)).join(', ');
+    const host = (c.ports || []).map(x => fmt(x.hostPort ?? (hostNetwork ? x.containerPort : 0), x)).join(', ');
+    return [`    ${ports.includes(',') ? 'Ports' : 'Port'}:\t${ports || '<none>'}`, `    ${host.includes(',') ? 'Host Ports' : 'Host Port'}:\t${host || '<none>'}`];
+  }
   function describePod(p, spec, o = {}) {
     const owner = o.owner !== undefined ? o.owner : /-[a-z0-9]{8,10}-[a-z0-9]{5}$/.test(p.name) ? 'ReplicaSet/' + p.name.replace(/-[^-]+$/, '') : null;
     const labels = { ...(p.labels || {}) };
@@ -702,7 +757,7 @@
     const L = [`Name:\t${p.name}`, 'Namespace:\tpayments', 'Priority:\t0', 'Service Account:\tdefault', `Node:\t${unscheduled?'<none>':p.node+'/'+nodeIPs[p.node]}`,
       ...(unscheduled?[]:[`Start Time:\t${o.started || STARTED}`])];
     L.push(...labelLines('Labels:', labels));
-    L.push('Annotations:\t<none>', `Status:\t${waiting || unscheduled ? 'Pending' : p.status || 'Running'}`, `IP:\t${ip}`, ...(ip ? ['IPs:', `  IP:\t${ip}`] : ['IPs:\t<none>']));
+    L.push(...(o.annotations?.length ? o.annotations.map((a, i) => (i ? '\t' : 'Annotations:\t') + a) : ['Annotations:\t<none>']), `Status:\t${waiting || unscheduled ? 'Pending' : o.phase || p.status || 'Running'}`, `IP:\t${ip}`, ...(ip ? ['IPs:', `  IP:\t${ip}`] : ['IPs:\t<none>']));
     if (owner) L.push(`Controlled By:\t${owner}`);
     const ctrBlock = (c, init) => {
       const image = c.image || '';
@@ -710,14 +765,13 @@
       // Pending (ContainerCreating): Container ID / Image ID lines hoti hain par khaali (kind capture, cat -A se dekha). Unscheduled: lines hi nahi.
       L.push(`  ${c.name}:`, ...(unscheduled?[]:[`    Container ID:\t${waiting?'':'containerd://'+execId(p.name+c.name)}`]), `    Image:\t${image}`,
         ...(unscheduled?[]:[`    Image ID:\t${waiting?'':repo+'@sha256:'+execId(image)}`]),
-        `    Port:\t${(c.ports || []).map(x => x.containerPort + '/' + (x.protocol || 'TCP')).join(', ') || '<none>'}`,
-        `    Host Port:\t${(c.ports || []).map(x => (x.hostPort ?? (spec.hostNetwork ? x.containerPort : 0)) + '/' + (x.protocol || 'TCP')).join(', ') || '<none>'}`);
+        ...portLines(c, spec.hostNetwork));
       if (c.command) L.push('    Command:', ...c.command.flatMap(a => String(a).split('\n').map(l => '      ' + l)));
       if (c.args) L.push('    Args:', ...c.args.flatMap(a => String(a).split('\n').map(l => '      ' + l)));
       // init container chal ke khatam: Terminated/Completed (kind capture 2026-12-04)
       if (!unscheduled) L.push(...(init && !waiting ? ['    State:\tTerminated', '      Reason:\tCompleted', '      Exit Code:\t0',
           '      Started:\tFri, 04 Dec 2026 09:14:23 +0000', '      Finished:\tFri, 04 Dec 2026 09:14:23 +0000']
-        : waiting ? ['    State:\tWaiting', `      Reason:\t${waiting}`] : ['    State:\tRunning', '      Started:\t' + (o.stateStarted || 'Fri, 04 Dec 2026 09:14:23 +0000'),
+        : o.state && !init ? o.state : waiting ? ['    State:\tWaiting', `      Reason:\t${waiting}`] : ['    State:\tRunning', '      Started:\t' + (o.stateStarted || 'Fri, 04 Dec 2026 09:14:23 +0000'),
           // restart ke baad pichhla container (kind v1.37: Last State / Reason / Exit Code / Started / Finished)
           ...(o.lastState && !init ? o.lastState : [])]),
         `    Ready:\t${init && !waiting ? 'True' : ready ? 'True' : 'False'}`, `    Restart Count:\t${init ? 0 : String(p.restarts ?? 0).split(' ')[0]}`);
@@ -792,9 +846,7 @@
     if (ps.serviceAccountName) L.push(`  Service Account:\t${ps.serviceAccountName}`);   // kind v1.37 (batch 6)
     const groups = [...(ps.initContainers?.length ? [['  Init Containers:', ps.initContainers]] : []), ['  Containers:', ps.containers || []]];
     for (const [title, list] of groups) { L.push(title); for (const c of list) {
-      const ports = (c.ports || []).map(x => x.containerPort + '/' + (x.protocol || 'TCP')).join(', ');
-      const hostPorts = (c.ports || []).filter(x => x.hostPort).map(x => x.hostPort + '/' + (x.protocol || 'TCP')).join(', ');
-      L.push(`   ${c.name}:`, `    Image:\t${c.image}`, `    Port:\t${ports || '<none>'}`, `    Host Port:\t${hostPorts || (ports ? '0/TCP' : '<none>')}`);
+      L.push(`   ${c.name}:`, `    Image:\t${c.image}`, ...portLines(c, ps.hostNetwork));
       if (c.command) L.push('    Command:', ...c.command.flatMap(a => String(a).split('\n').map(l => '      ' + l)));
       if (c.args) L.push('    Args:', ...c.args.flatMap(a => String(a).split('\n').map(l => '      ' + l)));
       const lim = c.resources?.limits || {}, req = c.resources?.requests || {};
@@ -961,12 +1013,16 @@
         (t.matchExpressions||[]).every(e=>match(e,l)) && (t.matchFields||[]).every(e=>match(e,{'metadata.name':n.metadata.name})));
     });
   }
-  function workloadPods(specFor,optionsFor,observe,unavailable) {
+  // STATUS column ke shabd → asli status.phase (CrashLoopBackOff/OOMKilled wala Pod "Running" phase mein hota hai).
+  const POD_PHASE={ContainerCreating:'Pending',Pending:'Pending',ImagePullBackOff:'Pending',ErrImagePull:'Pending',CreateContainerConfigError:'Pending',
+    CrashLoopBackOff:'Running',OOMKilled:'Running',Error:'Running',Terminating:'Running',Completed:'Running',Running:'Running'};
+  const annMap=list=>Object.fromEntries((list||[]).map(a=>[a.slice(0,a.indexOf(':')),a.slice(a.indexOf(':')+1).trim()]));
+  function workloadPods(specFor,optionsFor,observe,unavailable,podStatus) {
     const row=(c,d)=>c.pods.find(p=>p.name===d.metadata.name);
     return resourceView({aliases:'(?:pods?|po)',resource:'pods',unavailable,
-      objects:c=>c.pods.map(p=>({apiVersion:'v1',kind:'Pod',metadata:{name:p.name,namespace:'payments',labels:p.labels},
-        spec:{...specFor(c,p),...(p.node && p.node!=='<none>'?{nodeName:p.node}:{})},status:{phase:p.status==='ContainerCreating'?'Pending':p.status,
-          ...(p.ip && p.ip!=='<none>'?{podIP:p.ip}:{}),conditions:[{type:'Ready',status:p.ready==='1/1'?'True':'False'}]}})),
+      objects:c=>c.pods.map(p=>{const ann=annMap(optionsFor(c,p)?.annotations);return {apiVersion:'v1',kind:'Pod',metadata:{...(Object.keys(ann).length?{annotations:ann}:{}),name:p.name,namespace:'payments',labels:p.labels},
+        spec:{...specFor(c,p),...(p.node && p.node!=='<none>'?{nodeName:p.node}:{})},status:{phase:p.phase||POD_PHASE[p.status]||p.status,...(podStatus?podStatus(c,p):{}),
+          ...(p.ip && p.ip!=='<none>'?{podIP:p.ip}:{}),conditions:[{type:'Ready',status:p.ready==='1/1'?'True':'False'}]}};}),
       columns:w=>['NAME','READY','STATUS','RESTARTS','AGE',...(w?['IP','NODE','NOMINATED NODE','READINESS GATES']:[])],
       cells:(d,w,c)=>{const p=row(c,d);return [p.name,p.ready,p.status,p.restarts,p.age,...(w?[p.ip||'<none>',p.node||'<none>','<none>','<none>']:[])];},
       describe:(d,c)=>describePod(row(c,d),d.spec,optionsFor(c,row(c,d))),observe});
@@ -1129,7 +1185,7 @@ Events:
     function read(s){return s.cluster.deleted?notFound(doc.kind.toLowerCase()+'s.apps',name):null;}
     return mission({...o,resource,cluster,manageDeletion:true,onInstall:(s)=>sync(s.cluster,'apply'),
       reads:[...(o.preReads||[]),controllerView({kind:doc.kind,status:o.status,age:o.age,describe:o.describe,observe:o.controllerEvidence}),
-        nodeView(o.nodeEvidence),workloadPods(o.specFor || ((c)=>podSpec(c.manifest)),o.podOptions || (()=>({})),o.podEvidence,o.podUnavailable),
+        nodeView(o.nodeEvidence),workloadPods(o.specFor || ((c)=>podSpec(c.manifest)),o.podOptions || (()=>({})),o.podEvidence,o.podUnavailable,o.podStatus),
         ...o.reads],
       writes:install=>{
         const update=(s,mutate,verb)=>{if(read(s))return read(s);const d=KG.cloneCluster(s.cluster.manifest);mutate(d);return install(s,d,verb);};
@@ -1139,6 +1195,9 @@ Events:
           rule('set resources '+kind+'[ /]'+name+' (.+)',(s,m)=>{
             const flags=words(m[1]), groups={};
             for(let i=0;i<flags.length;i++){
+              // -c / --containers: is kit mein har workload ka ek hi main container hai (kind: `-c NAME` normal flag hai).
+              if(/^(-c|--containers)$/.test(flags[i])){i++;continue;}
+              if(/^(-c|--containers=).+/.test(flags[i]))continue;
               const opt=flags[i].match(/^--(requests|limits)(?:=(.*))?$/);
               if(!opt)return bad('error: unknown flag: '+flags[i]);
               const pairs=(opt[2]??flags[++i]??'').split(',');
@@ -1224,7 +1283,7 @@ Events:
 
   KG.incidentKit = {
     bad, notFound, execId, missingTool, NS, words, edit, pod, deployment, service, target, podSuffix,
-    record, seen, after, changed, rule, remote, getYAML, format, podSpec, main, binary, size, qty,
+    record, seen, after, changed, rule, remote, getYAML, format, goJSON, podSpec, main, binary, size, qty,
     controllerMission, describeNode, pvcView, replicaSetView, revisionView, resourceView, controllerView, nodeInventory, nodeView, eligibleNodes, workloadPods, eventView, rolloutView, kindRe, describeController, describeClaim, objectRead, sliceReads, podReads, resourceChanges, tabwrite, describeTable, describePod, describeDeploy, probeText, dfOut, busyboxDf, validateDoc, storedManifest, mission, patchRule, tailOf, withHits, http, nginxError, nginxWelcome, pyErrorPage, question, level, rsHash, podEvents, getEvents, eventsRule,
   };
 })();

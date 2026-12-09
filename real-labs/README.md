@@ -3,8 +3,8 @@
 **Simulator mein seekha, ab asli cluster par karo.** Har lab ek *toota hua* production scenario hai:
 tum diagnose karte ho, fix karte ho, aur `./verify.sh` batata hai ki sach mein theek hua — ❌ par **hint** milta hai, jawab nahi.
 
-> ✅ **Saare 51 labs** ek asli 3-node **kind** cluster par chala ke test kiye gaye hain — broken state, beech ke fixes,
-> solution, aur `verify.sh` (fix se pehle ❌, baad mein ✅). Labs 20–23 (🚨 Prod Incidents) ka test: **2026-12-03**, labs 24–31: **2026-12-04**, labs 32–35: **2026-12-05**, labs 36–39: **2026-12-06**, labs 40–47: **2026-12-07 aur 08**, labs 48–51: **2026-12-08 aur 09** (har doosra sahi fix aur lubhaane wale galat fix bhi). Labs 01–19 ka aakhri poora test: **2026-11-24** — kind v0.33.0,
+> ✅ **Saare 55 labs** ek asli 3-node **kind** cluster par chala ke test kiye gaye hain — broken state, beech ke fixes,
+> solution, aur `verify.sh` (fix se pehle ❌, baad mein ✅). Labs 20–23 (🚨 Prod Incidents) ka test: **2026-12-03**, labs 24–31: **2026-12-04**, labs 32–35: **2026-12-05**, labs 36–39: **2026-12-06**, labs 40–47: **2026-12-07 aur 08**, labs 48–51: **2026-12-08 aur 09**, labs 52–55: **2026-12-09** (har doosra sahi fix aur lubhaane wale galat fix bhi). Labs 01–19 ka aakhri poora test: **2026-11-24** — kind v0.33.0,
 > Kubernetes v1.37.0, kubectl v1.37.2, Helm v4.3.2, Docker 29.1.3. (Lab 01–15 pehle Kubernetes v1.32 par bhi chale the.)
 
 
@@ -93,6 +93,10 @@ kubectl label node minikube-m03 gurukul/zone=zone-b disktype=ssd
 | 49 | [Job fail, logs gayab](49-job-lost-logs/) | Job restartPolicy aur backoffLimit | Fail Pod (logs ke saath) bachta hai ya delete hota hai? |
 | 50 | [Bina likhi limit](50-limitrange-oom/) | LimitRange ki chhupi default | Limit file mein nahi, toh aayi kahan se? |
 | 51 | [Quorum ka gol ghera](51-peer-dns/) | Headless Service aur publishNotReadyAddresses | Not Ready Pod ka naam DNS mein hota hai? |
+| 52 | [Taala laga, darwaza band](52-psa-restricted/) | Pod Security `restricted` | Namespace ka label hatao ya Pod ko kaayde mein lao? |
+| 53 | [Ek batch, do baar paisa](53-cron-overlap/) | CronJob `concurrencyPolicy` | Purana Job chal raha ho toh naya chale? |
+| 54 | [Disk khaali, phir bhi Evicted](54-ephemeral-evict/) | `ephemeral-storage` limit | Had badhao ya logs ka raasta badlo? |
+| 55 | [Naam badla, raasta toota](55-port-rename/) | Service ka named `targetPort` | Service badlo, Pod badlo, ya rollback? |
 
 **Suggested order:** 01 → 02 → 03 → 04 → 05 (troubleshooting ki neev) · phir jo production mein chahiye.
 Lab 16–19 app ke **🛠️ Day-2 Ops** aur **🛡️ Security** tracks ke saath chalte hain — pehle woh level khelo, phir lab.

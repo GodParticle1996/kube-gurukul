@@ -1,0 +1,49 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pay-api
+  namespace: lab55
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: pay-api
+  template:
+    metadata:
+      labels:
+        app: pay-api
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+      - name: api
+        image: python:3.12-alpine
+        command: ["python", "-c"]
+        args:
+        - |
+          import http.server, os, threading
+          V = os.environ["VERSION"]
+          class A(http.server.BaseHTTPRequestHandler):
+              def do_GET(self):
+                  self.send_response(200); self.end_headers(); self.wfile.write(("pay-api " + V + " ok\n").encode())
+              def log_message(self, *a): pass
+          class M(http.server.BaseHTTPRequestHandler):
+              def do_GET(self):
+                  self.send_response(200); self.end_headers(); self.wfile.write(b"up 1\n")
+              def log_message(self, *a): pass
+          threading.Thread(target=http.server.HTTPServer(("", 9090), M).serve_forever, daemon=True).start()
+          print("pay-api", V, "api :8080, metrics :9090", flush=True)
+          http.server.HTTPServer(("", 8080), A).serve_forever()
+        env:
+        - name: VERSION
+          value: v2
+        ports:
+        # v2: platform ka naya style guide: HTTP port ka naam "web"
+        - name: web
+          containerPort: 8080
+        - name: metrics
+          containerPort: 9090
+        readinessProbe:
+          httpGet:
+            path: /
+            port: 8080
+          periodSeconds: 2

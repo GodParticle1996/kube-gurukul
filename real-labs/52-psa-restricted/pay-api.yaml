@@ -1,0 +1,35 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pay-api
+  namespace: lab52
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: pay-api
+  template:
+    metadata:
+      labels:
+        app: pay-api
+    spec:
+      containers:
+      - name: api
+        image: python:3.12-alpine
+        command: ["python", "-c"]
+        args:
+        - |
+          import http.server, os
+          print("pay-api v4 port 8080, uid", os.getuid(), flush=True)
+          class H(http.server.BaseHTTPRequestHandler):
+              def do_GET(self):
+                  self.send_response(200); self.end_headers(); self.wfile.write(b"pay-api ok\n")
+              def log_message(self, *a): pass
+          http.server.HTTPServer(("", 8080), H).serve_forever()
+        ports:
+        - name: http
+          containerPort: 8080
+        readinessProbe:
+          tcpSocket:
+            port: 8080
+          periodSeconds: 2

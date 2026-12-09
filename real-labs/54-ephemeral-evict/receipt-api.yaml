@@ -1,0 +1,52 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: receipt-api
+  namespace: lab54
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: receipt-api
+  template:
+    metadata:
+      labels:
+        app: receipt-api
+    spec:
+      containers:
+      - name: api
+        image: python:3.12-alpine
+        command: ["python", "-c"]
+        args:
+        - |
+          import http.server, os, threading, time
+          dest = os.environ.get("LOG_FILE", "/var/log/receipt/app.log")
+          if dest != "/dev/stdout": os.makedirs(os.path.dirname(dest), exist_ok=True)
+          print("receipt-api v3: port 8080, logs ->", dest, flush=True)
+          def logger():
+              f = open(dest, "a"); n = 0
+              while True:
+                  n += 1
+                  f.write("DEBUG receipt=%08d pdf ready, payload=%s\n" % (n, "x" * 400))
+                  if n % 2000 == 0: f.flush(); time.sleep(0.5)
+          threading.Thread(target=logger, daemon=True).start()
+          class H(http.server.BaseHTTPRequestHandler):
+              def do_GET(self):
+                  self.send_response(200); self.end_headers(); self.wfile.write(b"receipt ok\n")
+              def log_message(self, *a): pass
+          http.server.HTTPServer(("", 8080), H).serve_forever()
+        ports:
+        - name: http
+          containerPort: 8080
+        readinessProbe:
+          tcpSocket:
+            port: 8080
+          periodSeconds: 2
+        # Platform team ka rule: har container apni disk (ephemeral-storage) ki had likhe.
+        resources:
+          requests:
+            memory: 64Mi
+            ephemeral-storage: 50Mi
+          limits:
+            memory: 128Mi
+            ephemeral-storage: 100Mi

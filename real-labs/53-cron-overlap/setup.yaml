@@ -1,0 +1,41 @@
+apiVersion: v1
+kind: Namespace
+metadata: {name: lab53}
+---
+# ledger-db: chhota sa ledger. GET /pending = agla batch. POST /paid/<batch>?by=<pod> = paisa gaya.
+# Ek batch do baar aaye toh log mein DOUBLE PAY likhta hai.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: ledger-db, namespace: lab53}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: ledger-db}}
+  template:
+    metadata: {labels: {app: ledger-db}}
+    spec:
+      containers:
+      - name: db
+        image: python:3.12-alpine
+        command: [python, -c]
+        args:
+        - |
+          import http.server
+          state = {"next": 812, "paid": {}}
+          class H(http.server.BaseHTTPRequestHandler):
+              def do_GET(self):
+                  self.send_response(200); self.end_headers(); self.wfile.write(b"%d\n" % state["next"])
+              def do_POST(self):
+                  b, by = self.path.split("/")[2].split("?by=")
+                  b = int(b)
+                  if b in state["paid"]: print("DOUBLE PAY! batch %d: pehle %s ne pay kiya, ab %s ne phir se" % (b, state["paid"][b], by), flush=True)
+                  else: print("PAID batch %d by %s" % (b, by), flush=True); state["paid"][b] = by
+                  state["next"] = max(state["next"], b + 1)
+                  self.send_response(200); self.end_headers(); self.wfile.write(b"ok\n")
+              def log_message(self, *a): pass
+          print("ledger-db ready: pending batch 812", flush=True)
+          http.server.HTTPServer(("", 80), H).serve_forever()
+---
+apiVersion: v1
+kind: Service
+metadata: {name: ledger-db, namespace: lab53}
+spec: {selector: {app: ledger-db}, ports: [{port: 80}]}

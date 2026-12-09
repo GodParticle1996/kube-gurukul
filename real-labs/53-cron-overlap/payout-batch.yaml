@@ -1,0 +1,28 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: payout-batch
+  namespace: lab53
+spec:
+  schedule: "* * * * *"
+  concurrencyPolicy: Allow
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+          - name: payout
+            image: busybox:1.36
+            command: ["sh", "-c"]
+            # Bank ki API: aam din ~20s. Aaj raat ~90s (sleep 90 = wahi intezaar).
+            args:
+            - |
+              B=$(wget -qO- http://ledger-db/pending)
+              echo "batch $B: payout shuru ($(hostname))"
+              sleep 90
+              wget -qO- --post-data= "http://ledger-db/paid/$B?by=$(hostname)" >/dev/null
+              echo "batch $B: bank ko bhej diya"

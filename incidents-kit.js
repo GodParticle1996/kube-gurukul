@@ -102,12 +102,74 @@
   const SERVICE_KEYS = ['selector','ports','type','clusterIP','clusterIPs','internalTrafficPolicy','externalTrafficPolicy','sessionAffinity',
     'ipFamilies','ipFamilyPolicy','publishNotReadyAddresses','trafficDistribution','healthCheckNodePort','loadBalancerClass','allocateLoadBalancerNodePorts'];
 
+  /* securityContext ki jaanch (kind v1.37, cap-b9 out-p2/out-p3). Galat key → strict decoding; galat type → patch decode error.
+     '\u0001patch-wala-reason\u0002create-wala-reason' (create wala: object na ho tab, "json: cannot unmarshal ..."). */
+  const POD_SC_KEYS = ['runAsUser','runAsGroup','runAsNonRoot','fsGroup','fsGroupChangePolicy','supplementalGroups','supplementalGroupsPolicy',
+    'seccompProfile','seLinuxOptions','seLinuxChangePolicy','sysctls','windowsOptions','appArmorProfile'];
+  const CTR_SC_KEYS = ['allowPrivilegeEscalation','capabilities','privileged','procMount','readOnlyRootFilesystem','runAsGroup','runAsNonRoot',
+    'runAsUser','seLinuxOptions','seccompProfile','windowsOptions','appArmorProfile'];
+  const goType = v => typeof v === 'boolean' ? 'bool' : typeof v;
+  function securityContextError(sc, path, podLevel, doc, invalid, strict) {
+    if (sc == null) return '';
+    const kind = doc.kind, json = path.replace(/\[\d+\]/g, ''), struct = podLevel ? 'PodSecurityContext' : 'SecurityContext';
+    const typeErr = (field, want, goWant) => `\u0001unrecognized type: ${want}\u0002json: cannot unmarshal ${goType(sc[field])} into Go struct field ${struct}.${json}.${field} of type ${goWant || want}`;
+    const k = Object.keys(sc).find(x => !(podLevel ? POD_SC_KEYS : CTR_SC_KEYS).includes(x));
+    if (k) return strict(`${path}.${k}`);
+    for (const f of ['runAsUser', 'runAsGroup', 'fsGroup']) if (sc[f] != null && !Number.isInteger(sc[f])) return typeErr(f, 'int64');
+    for (const f of ['runAsNonRoot', 'allowPrivilegeEscalation', 'privileged', 'readOnlyRootFilesystem']) if (sc[f] != null && typeof sc[f] !== 'boolean') return typeErr(f, 'bool');
+    const cap = sc.capabilities;
+    if (cap != null) {
+      const ck = Object.keys(cap).find(x => !['add', 'drop'].includes(x));
+      if (ck) return strict(`${path}.capabilities.${ck}`);
+      for (const f of ['add', 'drop']) if (cap[f] != null && !Array.isArray(cap[f]))
+        return `\u0001cannot restore slice from ${goType(cap[f])}\u0002json: cannot unmarshal ${goType(cap[f])} into Go struct field Capabilities.${json}.capabilities.${f} of type []v1.Capability`;
+    }
+    const sp = sc.seccompProfile;
+    if (sp != null) {
+      const sk = Object.keys(sp).find(x => !['type', 'localhostProfile'].includes(x));
+      if (sk) return strict(`${path}.seccompProfile.${sk}`);
+      if (!['RuntimeDefault', 'Localhost', 'Unconfined'].includes(sp.type))
+        return invalid(`${path}.seccompProfile.type: Unsupported value: "${sp.type ?? ''}": supported values: "Localhost", "RuntimeDefault", "Unconfined"`);
+    }
+    return '';
+  }
+  /* kind v1.37 (cap-b9 out-p3): pehle se bane object par `kubectl apply` ek patch bhejta hai. Decode error mein patch Go-map ki
+     tarah, quotes ke saath dikhta hai: nayi last-applied copy, phir badle hue map fields. Lists (containers, ports…) nahi chhapti,
+     sirf unke upar ke khaali map[] (containers badle → spec:map[template:map[spec:map[]]]). */
+  const goMap = v => v === null ? '<nil>' : Array.isArray(v) ? '[' + v.map(goMap).join(' ') + ']'
+    : typeof v === 'object' ? 'map[' + Object.keys(v).sort().map(k => k + ':' + goMap(v[k])).join(' ') + ']' : String(v);
+  function patchTouches(a, b) {   // kya a→b mein kuch bhi badla (lists bhi)?
+    return JSON.stringify(a) !== JSON.stringify(b);
+  }
+  function patchMap(a, b) {
+    const walk = (x, y) => {
+      const out = {};
+      for (const k of new Set([...Object.keys(x || {}), ...Object.keys(y || {})])) {
+        const p = x?.[k], q = y?.[k];
+        if (!patchTouches(p, q)) continue;
+        if (Array.isArray(p) || Array.isArray(q)) continue;
+        out[k] = q === undefined ? null : q && typeof q === 'object' && p && typeof p === 'object' ? walk(p, q) : q;
+      }
+      return out;
+    };
+    return walk(a, b);
+  }
+  function decodeError(err, s, doc, viaApply, file, last) {
+    const [patchWhy, createWhy] = err.slice(1).split('\u0002');
+    if (s.cluster.deleted && viaApply) return `Error from server (BadRequest): error when creating "${file}": ${doc.kind} in version "${doc.apiVersion.split('/').pop()}" cannot be handled as a ${doc.kind}: ${createWhy || patchWhy}`;
+    if (!viaApply && /^strict/.test(patchWhy)) return 'Error from server (BadRequest): ' + patchWhy;
+    const applied = goJSON({ ...doc, metadata: { annotations: {}, ...doc.metadata } }) + '\n';
+    const diff = patchMap(last, doc), patch = viaApply ? { ...diff, metadata: { ...(diff.metadata || {}), annotations: { ...(diff.metadata?.annotations || {}), 'kubectl.kubernetes.io/last-applied-configuration': applied } } } : diff;
+    return 'The request is invalid: patch: Invalid value: ' + JSON.stringify(goMap(patch)) + ': ' + patchWhy;
+  }
+
   // Asli API server jaisa check. '' = sab theek; warna asli error ka text.
   function validateDoc(doc, original) {
     if (!doc || doc.apiVersion !== original.apiVersion || doc.kind !== original.kind ||
         doc.metadata?.name !== original.metadata.name || (doc.metadata.namespace || 'payments') !== 'payments')
       return '(simulator) Kind, version, naam aur namespace is mission ke object se milao.';
-    const strict = field => `Error from server (BadRequest): strict decoding error: unknown field "${field}"`;
+    // '\u0001' = decode error; install() asli roop banata hai (apply → patch wala lamba message, kind cap-b9 out-p3).
+    const strict = field => `\u0001strict decoding error: unknown field "${field}"`;
     const extra = (obj, allowed) => Object.keys(obj || {}).find(k => !allowed.includes(k));
     const invalid = msg => `The ${doc.kind} "${doc.metadata.name}" is invalid: ${msg}`;
     const topKeys = doc.kind === 'Secret' ? ['type','data','stringData','immutable'] : doc.kind === 'ConfigMap' ? ['data','binaryData','immutable'] :
@@ -208,6 +270,8 @@
     if (ps.initContainers != null && !Array.isArray(ps.initContainers)) return invalid(`${prefix}.initContainers: expected an array`);
     const unknown = extra(ps, PODSPEC_KEYS);
     if (unknown) return strict(`${prefix}.${unknown}`);
+    const scErr = securityContextError(ps.securityContext, `${prefix}.securityContext`, true, doc, invalid, strict);
+    if (scErr) return scErr;
     for (const [i, t] of (ps.topologySpreadConstraints || []).entries())
       if (t?.nodeTaintsPolicy != null && !['Honor','Ignore'].includes(t.nodeTaintsPolicy))
         return invalid(`${prefix}.topologySpreadConstraints[${i}].nodeTaintsPolicy: Unsupported value: "${t.nodeTaintsPolicy}": supported values: "Honor", "Ignore"`);
@@ -277,6 +341,8 @@
         names.add(ctr.name);
         const key = extra(ctr, CONTAINER_KEYS);
         if (key) return strict(`${path}.${key}`);
+        const cscErr = securityContextError(ctr.securityContext, `${path}.securityContext`, false, doc, invalid, strict);
+        if (cscErr) return cscErr;
         if (ctr.restartPolicy != null && !(group === 'initContainers' ? ['Always'] : ['Always','Never','OnFailure']).includes(ctr.restartPolicy))
           return invalid(`${path}.restartPolicy: Unsupported value: "${ctr.restartPolicy}"`);
         for (const k of ['args','command']) if (ctr[k] != null && !(Array.isArray(ctr[k]) && ctr[k].every(x => typeof x === 'string'))) return invalid(`${path}.${k}: expected a list of strings`);
@@ -322,17 +388,20 @@
   function mission(spec) {
     const original = KG.yaml.parse(spec.source);
     const cluster = { ...spec.cluster, manifest: storedManifest(original), evidence: {}, fixedAt: null };
-    function install(s, doc, verb = 'configured') {
-      const error = validateDoc(doc, original) || spec.precheck?.(s, doc) || '';
+    function install(s, doc, verb = 'configured', viaApply = false) {
+      let error = validateDoc(doc, original) || spec.precheck?.(s, doc) || '';
+      if (error.startsWith('\u0001')) error = decodeError(error, s, doc, viaApply, spec.file, s.cluster.manifest);
       if (error) return bad(error);
+      // Namespace ki policy ki Warning (jaise Pod Security "would violate") — scale mein template nahi jaata, toh warning nahi.
+      const warning = verb === 'scaled' ? '' : spec.applyWarning?.(s, doc) || '';
       if (spec.manageDeletion && s.cluster.deleted) { s.cluster.deleted=false; verb='created'; }
       s.cluster.manifest = storedManifest(doc);
       if (spec.onInstall) spec.onInstall(s, doc);
       changed(s);
-      return `${spec.resource}/${original.metadata.name} ${verb}`;
+      return warning + `${spec.resource}/${original.metadata.name} ${verb}`;
     }
     const files = { ...spec.files, [spec.file]: { editable: true, content: spec.source, desc: spec.fileDesc || 'ChaiPay ki release file',
-      apply: (s, text, docs) => docs?.length === 1 ? install(s, docs[0]) : bad('error: ek manifest chahiye') } };
+      apply: (s, text, docs) => docs?.length === 1 ? install(s, docs[0], undefined, true) : bad('error: ek manifest chahiye') } };
     // Mission ke jaane-pehchaane objects ke naam (generic engine inhe nahi jaanta, isliye uske paas bhejna = jhootha NotFound).
     const known = c => [...(c.pods || []), ...(c.deployments || []), ...(c.services || [])].flatMap(x => [x?.name, x?.labels?.['job-name']])
       .concat(c.manifest?.metadata?.name, spec.names ? spec.names(c) : []).filter(Boolean);
@@ -432,6 +501,7 @@
 
   /* http(opts): client Pod(s) se curl + busybox wget, aur Service ke endpoint/describe rules.
      opts = { host: 'pay-api', svcIP, port: 80, backends: [pod…], endpointPort: c => 8080, kind: 'python'|'nginx'|'plain',
+              svcPorts: { 80: c => 8080|null, 9090: c => 9090 } (kai ports; clientsOnly ke saath),
               clients: [{ name: 'client', ip, node }],                 // kubectl exec <name> -- curl …
               serve: (c, path, port, client, via) => { code, body } | { code: 0 } (refused) | { timeout: true },
               bare: true → seedha `curl …` / `wget …` pehle client mein chalta hai,
@@ -456,11 +526,14 @@
       try { dest = new URL(/^[a-z]+:\/\//i.test(raw) ? raw : 'http://' + raw); } catch { return { malformed: true }; }
       const name = dest.hostname;
       const toSvc = o.host && (svcNames.includes(name) || name === o.svcIP);
+      // svcGone: Service delete hui → uska DNS naam nahi milta (curl exit 6), batch 9
+      if (toSvc && name !== o.svcIP && o.svcGone?.(s.cluster)) return { unknown: name };
       const be = backends.find(b => b.ip === name);
       if (!toSvc && !be) return { unknown: name };
       const port = dest.port ? Number(dest.port) : dest.protocol === 'https:' ? 443 : 80;
       return { name, ip: toSvc ? o.svcIP : be.ip, port, path: (dest.pathname || '/') + (dest.search || ''), https: dest.protocol === 'https:',
-        via: toSvc ? 'svc' : be, backendPort: toSvc ? (port === svcPort ? o.endpointPort(s.cluster) : null) : port };
+        // svcPorts: { 80: c => 8080 | null, 9090: c => 9090 } — kai ports wali Service (batch 9); null = us port ke Endpoints khaali
+        via: toSvc ? 'svc' : be, backendPort: toSvc ? (o.svcPorts ? o.svcPorts[port]?.(s.cluster) ?? null : port === svcPort ? o.endpointPort(s.cluster) : null) : port };
     }
     function logHit(s, t, r, method, ua, client) {
       const log = s.cluster.accessLog || (s.cluster.accessLog = []);
@@ -757,14 +830,16 @@
     const L = [`Name:\t${p.name}`, 'Namespace:\tpayments', 'Priority:\t0', 'Service Account:\tdefault', `Node:\t${unscheduled?'<none>':p.node+'/'+nodeIPs[p.node]}`,
       ...(unscheduled?[]:[`Start Time:\t${o.started || STARTED}`])];
     L.push(...labelLines('Labels:', labels));
-    L.push(...(o.annotations?.length ? o.annotations.map((a, i) => (i ? '\t' : 'Annotations:\t') + a) : ['Annotations:\t<none>']), `Status:\t${waiting || unscheduled ? 'Pending' : o.phase || p.status || 'Running'}`, `IP:\t${ip}`, ...(ip ? ['IPs:', `  IP:\t${ip}`] : ['IPs:\t<none>']));
+    L.push(...(o.annotations?.length ? o.annotations.map((a, i) => (i ? '\t' : 'Annotations:\t') + a) : ['Annotations:\t<none>']), `Status:\t${waiting || unscheduled ? 'Pending' : o.phase || p.status || 'Running'}`,
+      // Evicted Pod (kind v1.37, batch 9): Status Failed ke baad Reason aur Message
+      ...(o.reason ? [`Reason:\t${o.reason}`] : []), ...(o.message ? [`Message:\t${o.message}`] : []), `IP:\t${ip}`, ...(ip ? ['IPs:', `  IP:\t${ip}`] : ['IPs:\t<none>']));
     if (owner) L.push(`Controlled By:\t${owner}`);
     const ctrBlock = (c, init) => {
       const image = c.image || '';
       const repo = image.includes('/') ? 'docker.io/' + image.split(':')[0] : 'docker.io/library/' + image.split(':')[0];
       // Pending (ContainerCreating): Container ID / Image ID lines hoti hain par khaali (kind capture, cat -A se dekha). Unscheduled: lines hi nahi.
-      L.push(`  ${c.name}:`, ...(unscheduled?[]:[`    Container ID:\t${waiting?'':'containerd://'+execId(p.name+c.name)}`]), `    Image:\t${image}`,
-        ...(unscheduled?[]:[`    Image ID:\t${waiting?'':repo+'@sha256:'+execId(image)}`]),
+      L.push(`  ${c.name}:`, ...(unscheduled?[]:[`    Container ID:\t${waiting||o.blankIds?'':'containerd://'+execId(p.name+c.name)}`]), `    Image:\t${image}`,
+        ...(unscheduled?[]:[`    Image ID:\t${waiting||o.blankIds?'':repo+'@sha256:'+execId(image)}`]),
         ...portLines(c, spec.hostNetwork));
       if (c.command) L.push('    Command:', ...c.command.flatMap(a => String(a).split('\n').map(l => '      ' + l)));
       if (c.args) L.push('    Args:', ...c.args.flatMap(a => String(a).split('\n').map(l => '      ' + l)));
@@ -791,7 +866,7 @@
     (spec.containers || []).forEach(c => ctrBlock(c, false));
     const cond = ready ? 'True' : 'False';
     if (unscheduled) L.push('Conditions:', '  Type           Status', '  PodScheduled   False ', 'Volumes:');
-    else L.push('Conditions:', '  Type                        Status', `  PodReadyToStartContainers   ${waiting ? 'False' : 'True'} `, '  Initialized                 True ',
+    else L.push('Conditions:', '  Type                        Status', `  PodReadyToStartContainers   ${waiting || o.readyToStart === false ? 'False' : 'True'} `, '  Initialized                 True ',
       `  Ready                       ${cond} `, `  ContainersReady             ${cond} `, '  PodScheduled                True ', 'Volumes:');
     for (const v of spec.volumes || []) {
       L.push(`  ${v.name}:`, ...volumeLines(v));
@@ -836,7 +911,7 @@
     const sp = doc.spec, ps = sp.template.spec, n = sp.replicas ?? 1;
     const st = { updated: n, total: n, available: n, unavailable: 0, ...(o.status || {}) };
     const type = sp.strategy?.type || 'RollingUpdate', ru = sp.strategy?.rollingUpdate || {};
-    const L = [`Name:\t${doc.metadata.name}`, 'Namespace:\tpayments', `CreationTimestamp:\t${STARTED}`, ...labelLines('Labels:', doc.metadata.labels),
+    const L = [`Name:\t${doc.metadata.name}`, 'Namespace:\tpayments', `CreationTimestamp:\t${o.created || STARTED}`, ...labelLines('Labels:', doc.metadata.labels),
       `Annotations:\tdeployment.kubernetes.io/revision: ${o.revision || 1}`,
       `Selector:\t${Object.entries(sp.selector?.matchLabels || {}).map(([k, v]) => k + '=' + v).join(',')}`,
       `Replicas:\t${n} desired | ${st.updated} updated | ${st.total} total | ${st.available} available | ${st.unavailable} unavailable`,
@@ -932,6 +1007,8 @@
         if(a==='-L'||a==='--label-columns'){labels.push(...(args[++i]||'').split(','));continue;}
         if(/^(?:-l|--selector)=/.test(a)){selectors.push(a.split('=').slice(1).join('='));continue;}
         if(a.startsWith('-L=')){labels.push(...a.slice(3).split(','));continue;}
+        // In flags ka output alag hota hai (LABELS column, watch, saare namespaces). Chupchaap chhodna = jhootha table (batch 9 review)
+        if(['--show-labels','-w','--watch','-A','--all-namespaces'].includes(a))return {unscripted:'kubectl '+m[1]+' '+a};
         if(!a.startsWith('-'))names.push(a.replace(/^\//,''));
       }
       const mode=fmt?.[1] || '';

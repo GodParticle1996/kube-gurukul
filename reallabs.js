@@ -165,6 +165,17 @@ kubectl delete crd reports.chaipay.io --ignore-not-found` },
   { id: '51-peer-dns', num: '51', icon: '🗳️', title: 'Quorum ka gol ghera', mins: 10,
     concept: 'Headless Service aur publishNotReadyAddresses', decision: 'Peers ko DNS, apps ko sirf Ready Pods?', levels: ['inc-peer-dns'], trees: [],
     start: './setup.sh                 # 3-Pod ledger-raft (teeno ek saath shuru)' },
+  { id: '52-psa-restricted', num: '52', icon: '🛡️', title: 'Taala laga, darwaza band', mins: 10,
+    concept: 'Pod Security (restricted) aur securityContext', decision: 'Label hatao ya file theek karo?', levels: ['inc-psa-drain'], trees: [],
+    start: './setup.sh                 # pay-api v4, phir restricted label, phir drain jaisa Pods ka jaana' },
+  { id: '53-cron-overlap', num: '53', icon: '💸', title: 'Ek batch, do baar paisa', mins: 15,
+    concept: 'CronJob concurrencyPolicy', decision: 'Pichhla Job chal raha ho toh naya chalao?', levels: ['inc-cron-overlap'], trees: [],
+    start: './setup.sh                 # ledger-db + har minute payout CronJob (pehle DOUBLE PAY tak rukta hai, ~4 min)' },
+  { id: '54-ephemeral-evict', num: '54', icon: '📝', title: 'Disk khaali, phir bhi Evicted', mins: 12,
+    concept: 'ephemeral-storage limit aur Evicted Pods', decision: 'Had badhao ya logs ka raasta badlo?', levels: ['inc-ephemeral-evict'], trees: [],
+    start: './setup.sh                 # receipt-api v3 (logs file mein), pehle Evicted Pod tak rukta hai' },  { id: '55-port-rename', num: '55', icon: '🔌', title: 'Naam badla, raasta toota', mins: 10,
+    concept: 'Service ka named targetPort', decision: 'Service badlo, Pod badlo, ya rollback?', levels: ['inc-port-rename'], trees: [],
+    start: './setup.sh                 # pay-api v1, phir v2 release (port ka naam badla)' },
 ];
 
 KG.realLabsForLevel = levelId => KG.realLabs.filter(l => (l.levels || []).includes(levelId));

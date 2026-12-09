@@ -1,0 +1,96 @@
+{
+ "inc-psa-drain|t0": [
+  "kubectl get events",
+  "kubectl get ns --show-labels",
+  "kubectl rollout restart deploy/pay-api",
+  "kubectl get rs",
+  "kubectl label ns payments pod-security.kubernetes.io/enforce=privileged",
+  "kubectl label ns payments pod-security.kubernetes.io/enforce=privileged --overwrite",
+  "kubectl rollout status deploy/pay-api",
+  "kubectl label ns payments pod-security.kubernetes.io/enforce=restricted --overwrite",
+  {
+   "edit": "pay-api.yaml",
+   "change": [
+    [
+     "        ports:\n",
+     "        securityContext:\n          runAsNonRoot: true\n          runAsUser: 10001\n          seccompProfile:\n            type: RuntimeDefault\n          allowPrivilegeEscalation: false\n          capabilities:\n            drop: [\"ALL\"]\n        ports:\n"
+    ]
+   ]
+  },
+  "kubectl apply -f pay-api.yaml --dry-run=server",
+  "kubectl apply -f pay-api.yaml",
+  "kubectl rollout status deploy/pay-api"
+ ],
+ "inc-cron-overlap|t0": [
+  "kubectl get cj",
+  "kubectl get jobs",
+  "kubectl logs deploy/ledger-db --tail=5",
+  "kubectl delete job payout-batch-29946351",
+  "kubectl delete job payout-batch-29946352",
+  "kubectl get jobs",
+  "kubectl delete cronjob payout-batch",
+  "kubectl get cronjob payout-batch",
+  "kubectl get jobs",
+  {
+   "edit": "payout-batch.yaml",
+   "change": [
+    [
+     "concurrencyPolicy: Allow",
+     "concurrencyPolicy: Forbid"
+    ]
+   ]
+  },
+  "kubectl apply -f payout-batch.yaml",
+  "kubectl get cj",
+  "sleep 300",
+  "kubectl get jobs",
+  "kubectl logs deploy/ledger-db"
+ ],
+ "inc-ephemeral-evict|t0": [
+  "kubectl get pods",
+  "kubectl get events",
+  "kubectl describe pod receipt-api-86b47bfb58-sftzb",
+  "kubectl exec deploy/receipt-api -- du -sh /var/log/receipt/app.log",
+  {
+   "edit": "receipt-api.yaml",
+   "change": [
+    [
+     "        ports:\n",
+     "        volumeMounts:\n        - name: logs\n          mountPath: /var/log/receipt\n        ports:\n"
+    ],
+    [
+     "            ephemeral-storage: 100Mi\n",
+     "            ephemeral-storage: 100Mi\n      volumes:\n      - name: logs\n        emptyDir:\n          sizeLimit: 50Mi\n"
+    ]
+   ]
+  },
+  "kubectl apply -f receipt-api.yaml",
+  "sleep 60",
+  "kubectl get pods",
+  "kubectl describe pod receipt-api-7479d6d99c-gdtks",
+  "kubectl set env deploy/receipt-api LOG_FILE=/dev/stdout",
+  "kubectl rollout status deploy/receipt-api",
+  "kubectl delete pods --field-selector status.phase=Failed",
+  "sleep 150",
+  "kubectl get pods"
+ ],
+ "inc-port-rename|t0": [
+  "kubectl exec client -- curl -s pay-api",
+  "kubectl describe svc pay-api",
+  "kubectl get pods -l app=pay-api -o yaml",
+  "kubectl patch svc pay-api --type merge -p '{\"spec\":{\"ports\":[{\"port\":80,\"targetPort\":\"web\"}]}}'",
+  "kubectl get svc",
+  "kubectl exec client -- curl -s pay-api",
+  "kubectl exec client -- curl -s pay-api:9090",
+  "kubectl apply -f pay-api-svc.yaml",
+  "kubectl get svc",
+  "kubectl rollout undo deploy/pay-api",
+  "kubectl exec client -- curl -s pay-api",
+  "kubectl apply -f pay-api.yaml",
+  "kubectl exec client -- curl -s pay-api",
+  "kubectl patch svc pay-api -p '{\"spec\":{\"ports\":[{\"port\":80,\"targetPort\":8080}]}}'",
+  "kubectl describe svc pay-api",
+  "kubectl exec client -- curl -s pay-api:9090",
+  "kubectl exec client -- curl -s pay-api"
+ ]
+}

@@ -2110,3 +2110,63 @@ VISUALS['inc-peer-dns'] = {
     ],
   },
 };
+
+VISUALS['inc-psa-drain'] = {
+  t: 'Taala laga, darwaza band', scene: {
+    nodes: [
+      { id: 'rs', col: 0, row: 0, icon: '🧬', label: 'ReplicaSet' },
+      { id: 'api', col: 1, row: 0, icon: '🛡️', label: 'Pod Security' },
+      { id: 'pod', col: 2, row: 0, icon: '📦', label: 'naya Pod' },
+    ],
+    steps: [
+      { from: 'rs', to: 'api', label: 'drain ke baad', say: 'Drain ne purane Pods nikaale. ReplicaSet ne naye Pods maange.', tone: 'info' },
+      { from: 'api', to: 'pod', label: 'forbidden', say: 'Namespace par restricted label hai. Pod root se chalta hai, isliye API ne mana kiya.', tone: 'bad' },
+      { from: 'api', to: 'pod', label: 'securityContext', say: 'File mein 4 fields likhe: non-root user, seccomp, no escalation, capabilities drop ALL. Pod ban gaya.', tone: 'good' },
+    ],
+  },
+};
+
+VISUALS['inc-cron-overlap'] = {
+  t: 'Ek batch, do baar paisa', scene: {
+    nodes: [
+      { id: 'cron', col: 0, row: 0, icon: '⏰', label: 'payout-batch' },
+      { id: 'jobs', col: 1, row: 0, icon: '👯', label: '2 Jobs' },
+      { id: 'bank', col: 2, row: 0, icon: '🏦', label: 'bank' },
+    ],
+    steps: [
+      { from: 'cron', to: 'jobs', label: 'har minute', say: 'Har minute naya Job. Aaj bank slow hai, ek Job 93 second chalta hai.', tone: 'info' },
+      { from: 'jobs', to: 'bank', label: 'batch 813 x2', say: 'Purana Job abhi bank par hai. Naye Job ko bhi 813 pending dikha. Dono ne bheja.', tone: 'bad' },
+      { from: 'cron', to: 'jobs', label: 'Forbid', say: 'Forbid: pichhla Job chal raha ho toh naya nahi banta. Ek batch, ek payment.', tone: 'good' },
+    ],
+  },
+};
+
+VISUALS['inc-ephemeral-evict'] = {
+  t: 'Disk khaali, phir bhi Evicted', scene: {
+    nodes: [
+      { id: 'app', col: 0, row: 0, icon: '🧾', label: 'receipt-api' },
+      { id: 'disk', col: 2, row: 0, icon: '💽', label: 'Pod ki disk' },
+      { id: 'kubelet', col: 1, row: 1, icon: '🤖', label: 'kubelet' },
+    ],
+    steps: [
+      { from: 'app', to: 'disk', label: 'app.log', say: 'Har second ~1.6MB DEBUG logs ek file mein. File container ki apni disk par.', tone: 'info' },
+      { from: 'disk', to: 'kubelet', label: '100Mi paar', say: 'Pod ki had 100Mi. ~1 minute mein paar. Kubelet Pod ko nikaal deta hai: Evicted.', tone: 'bad' },
+      { from: 'app', to: 'kubelet', label: 'stdout', say: 'Logs stdout par. Kubelet purani log files kaat-ta hai. Disk ek had mein, Pods stable.', tone: 'good' },
+    ],
+  },
+};
+
+VISUALS['inc-port-rename'] = {
+  t: 'Naam badla, raasta toota', scene: {
+    nodes: [
+      { id: 'client', col: 0, row: 0, icon: '🧑‍💻', label: 'client' },
+      { id: 'svc', col: 1, row: 0, icon: '🔀', label: 'Service pay-api' },
+      { id: 'pod', col: 2, row: 0, icon: '📦', label: 'Pod (web, metrics)' },
+    ],
+    steps: [
+      { from: 'client', to: 'svc', label: 'port 80', say: 'Client port 80 par call karta hai. Service ka targetPort naam se hai: "http".', tone: 'info' },
+      { from: 'svc', to: 'pod', label: '"http" kahan?', say: 'Pod ke ports ke naam ab web aur metrics. "http" kahin nahi, toh Endpoints khaali: connection refused.', tone: 'bad' },
+      { from: 'svc', to: 'pod', label: 'targetPort: web', say: 'Service ko naya naam diya. Pod mein "web" mila, 8080 par call pahunchi.', tone: 'good' },
+    ],
+  },
+};

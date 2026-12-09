@@ -1,0 +1,194 @@
+{
+ "inc-psa-drain|t0": [
+  "kubectl get pods",
+  "kubectl get deploy",
+  "kubectl rollout status deploy/pay-api --timeout=10s",
+  "kubectl get rs",
+  "kubectl describe rs pay-api-598bbc96d4",
+  "kubectl describe deploy pay-api",
+  "kubectl get events",
+  "kubectl get nodes",
+  "kubectl get ns payments --show-labels",
+  "kubectl describe ns payments",
+  "kubectl get ns payments -o yaml",
+  "kubectl run probe --image=busybox:1.36 --restart=Never -- sleep 5",
+  {
+   "edit": "pay-api.yaml",
+   "change": [
+    [
+     "    spec:\n      containers:\n",
+     "    spec:\n      securityContext:\n        runAsNonRoot: true\n      containers:\n"
+    ]
+   ]
+  },
+  "kubectl apply -f pay-api.yaml",
+  "kubectl get rs",
+  "kubectl get pods",
+  {
+   "edit": "pay-api.yaml",
+   "change": [
+    [
+     "        runAsNonRoot: true\n",
+     "        runAsNonRoot: true\n        allowPrivilegeEscalation: false\n"
+    ]
+   ]
+  },
+  "kubectl apply -f pay-api.yaml",
+  {
+   "edit": "pay-api.yaml",
+   "change": [
+    [
+     "        allowPrivilegeEscalation: false\n      containers:\n",
+     "        seccompProfile:\n          type: RuntimeDefault\n      containers:\n"
+    ],
+    [
+     "        ports:\n",
+     "        securityContext:\n          allowPrivilegeEscalation: false\n          capabilities:\n            drop: [\"ALL\"]\n        ports:\n"
+    ]
+   ]
+  },
+  "kubectl apply -f pay-api.yaml",
+  "kubectl get pods",
+  "kubectl describe pod pay-api-85d75fb65f-pw9qh",
+  "kubectl logs pay-api-85d75fb65f-pw9qh",
+  "kubectl get pod pay-api-85d75fb65f-pw9qh -o yaml",
+  "kubectl rollout status deploy/pay-api --timeout=10s",
+  {
+   "edit": "pay-api.yaml",
+   "change": [
+    [
+     "        runAsNonRoot: true\n",
+     "        runAsNonRoot: true\n        runAsUser: 10001\n"
+    ]
+   ]
+  },
+  "kubectl apply -f pay-api.yaml",
+  "kubectl get pods",
+  "kubectl get rs",
+  "kubectl logs deploy/pay-api",
+  "kubectl exec pay-api-54bb5c6f84-2kf6b -- id",
+  "kubectl describe deploy pay-api",
+  "kubectl get events",
+  "kubectl rollout status deploy/pay-api"
+ ],
+ "inc-cron-overlap|t0": [
+  "kubectl logs deploy/ledger-db",
+  "kubectl get jobs",
+  "kubectl get cronjob",
+  "kubectl get cj payout-batch -o wide",
+  "kubectl describe cronjob payout-batch",
+  "kubectl describe job payout-batch-29946352",
+  "kubectl logs job/payout-batch-29946351",
+  "kubectl logs payout-batch-29946352-7v25p --tail=1",
+  "kubectl get pods -o wide",
+  "kubectl get events",
+  "kubectl describe job payout-batch-29946399",
+  "kubectl patch cronjob payout-batch -p '{\"spec\":{\"concurrencyPolicy\":\"forbid\"}}'",
+  "kubectl patch cronjob payout-batch --type merge -p '{\"spec\":{\"concurrencyPolicy\":\"Replace\"}}'",
+  "sleep 120",
+  "kubectl get jobs",
+  "kubectl describe cronjob payout-batch",
+  "kubectl logs deploy/ledger-db --tail=3",
+  "kubectl patch cronjob payout-batch -p '{\"spec\":{\"suspend\":true}}'",
+  "kubectl get cronjob",
+  "kubectl patch cronjob payout-batch -p '{\"spec\":{\"suspend\":false}}'",
+  {
+   "edit": "payout-batch.yaml",
+   "change": [
+    [
+     "concurrencyPolicy: Allow",
+     "concurrencyPolicy: Forbid"
+    ]
+   ]
+  },
+  "kubectl apply -f payout-batch.yaml",
+  "kubectl get jobs",
+  "kubectl delete job payout-batch-29946354",
+  "sleep 200",
+  "kubectl get jobs",
+  "kubectl describe cronjob payout-batch",
+  "kubectl get events",
+  "kubectl logs deploy/ledger-db"
+ ],
+ "inc-ephemeral-evict|t0": [
+  "kubectl get pods",
+  "kubectl get pods -o wide",
+  "kubectl get deploy",
+  "kubectl get rs",
+  "kubectl describe pod receipt-api-86b47bfb58-d9sjn",
+  "kubectl logs receipt-api-86b47bfb58-d9sjn",
+  "kubectl logs receipt-api-86b47bfb58-d9sjn --previous",
+  "kubectl get events --field-selector reason=Evicted",
+  "kubectl logs deploy/receipt-api",
+  "kubectl exec deploy/receipt-api -- df -h /",
+  "kubectl exec deploy/receipt-api -- du -sh /var/log/receipt",
+  "kubectl exec receipt-api-86b47bfb58-d9sjn -- du -sh /var/log/receipt",
+  "kubectl delete pods --field-selector=status.phase=Failed",
+  "kubectl get pods",
+  "sleep 90",
+  "kubectl get pods",
+  "kubectl set resources deploy/receipt-api --limits=ephemeral-storage=1Gi",
+  "kubectl rollout status deploy/receipt-api",
+  "sleep 120",
+  "kubectl get pods",
+  "kubectl exec deploy/receipt-api -- du -sh /var/log/receipt",
+  "kubectl set resources deploy/receipt-api --limits=ephemeral-storage=100Mi",
+  {
+   "edit": "receipt-api.yaml",
+   "change": [
+    [
+     "        ports:\n",
+     "        env:\n        - name: LOG_FILE\n          value: /dev/stdout\n        ports:\n"
+    ]
+   ]
+  },
+  "kubectl apply -f receipt-api.yaml",
+  "kubectl rollout status deploy/receipt-api",
+  "kubectl get pods",
+  "kubectl logs deploy/receipt-api --tail=2",
+  "kubectl exec deploy/receipt-api -- du -sh /var/log/receipt",
+  "sleep 120",
+  "kubectl describe deploy receipt-api",
+  "kubectl get rs",
+  "kubectl get pods"
+ ],
+ "inc-port-rename|t0": [
+  "kubectl exec client -- curl -s pay-api",
+  "kubectl exec client -- curl pay-api",
+  "kubectl exec client -- curl -sv pay-api",
+  "kubectl exec client -- curl -s pay-api:9090",
+  "kubectl get pods -o wide",
+  "kubectl get deploy",
+  "kubectl get svc -o wide",
+  "kubectl get endpoints pay-api",
+  "kubectl get endpointslices",
+  "kubectl describe svc pay-api",
+  "kubectl get svc pay-api -o yaml",
+  "kubectl logs deploy/pay-api",
+  "kubectl exec client -- curl -s 10.244.1.192:8080",
+  "kubectl describe pod pay-api-c88bd988d-4c854",
+  "kubectl get events",
+  "kubectl rollout restart deploy/pay-api",
+  "kubectl rollout status deploy/pay-api",
+  "kubectl get endpoints pay-api",
+  "kubectl exec client -- curl -s pay-api",
+  "kubectl patch svc pay-api --type=json -p='[{\"op\":\"replace\",\"path\":\"/spec/ports/0/targetPort\",\"value\":\"api\"}]'",
+  "kubectl get endpoints pay-api",
+  "kubectl patch svc pay-api --type=json -p='[{\"op\":\"replace\",\"path\":\"/spec/ports/0/targetPort\",\"value\":\"Http_Port\"}]'",
+  "kubectl patch svc pay-api --type=json -p='[{\"op\":\"replace\",\"path\":\"/spec/ports/0/targetPort\",\"value\":\"http\"}]'",
+  {
+   "edit": "pay-api-svc.yaml",
+   "change": [
+    [
+     "    targetPort: http",
+     "    targetPort: web"
+    ]
+   ]
+  },
+  "kubectl apply -f pay-api-svc.yaml",
+  "kubectl get endpoints pay-api",
+  "kubectl describe svc pay-api",
+  "kubectl exec client -- curl -s pay-api:9090",
+  "kubectl exec client -- curl -s pay-api"
+ ]
+}

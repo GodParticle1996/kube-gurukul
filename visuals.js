@@ -2230,3 +2230,63 @@ VISUALS['inc-keepalive-skew'] = {
     ],
   },
 };
+
+VISUALS['inc-secret-fsgroup'] = {
+  t: 'Audit paas, signer fail', scene: {
+    nodes: [
+      { id: 'sec', col: 0, row: 0, icon: '🔑', label: 'Secret (root, 0400)' },
+      { id: 'pod', col: 1, row: 0, icon: '🙅', label: 'signer (uid 10001)' },
+      { id: 'fs', col: 1, row: 1, icon: '👥', label: 'fsGroup 10001' },
+    ],
+    steps: [
+      { from: 'sec', to: 'pod', label: 'Permission denied', say: 'Audit ne app ko root se hata kar uid 10001 kiya. Par Secret ki file root ki hai, 0400: sirf root padh sakta hai.', tone: 'bad' },
+      { from: 'fs', to: 'sec', label: 'group = 10001', say: 'fsGroup lagao: Kubernetes file ka group 10001 kar deta hai, aur group ko padhne deta hai (0440).', tone: 'info' },
+      { from: 'sec', to: 'pod', label: 'padh liya', say: 'App ab bhi root nahi hai (audit khush), aur key padh leti hai (signer khush).', tone: 'good' },
+    ],
+  },
+};
+
+VISUALS['inc-indexed-job'] = {
+  t: 'Ek bank ki galti, 9 banks ruke', scene: {
+    nodes: [
+      { id: 'b1', col: 0, row: 0, icon: '💥', label: 'shard 1 (kharab)' },
+      { id: 'job', col: 1, row: 0, icon: '🧾', label: 'Job (backoffLimit 2)' },
+      { id: 'rest', col: 1, row: 1, icon: '🏦', label: '9 baaki shards' },
+    ],
+    steps: [
+      { from: 'b1', to: 'job', label: '3 fail', say: 'Ek bank ki file kharab. Uska shard 3 baar fail hua. backoffLimit poore Job ka ek hi budget hai.', tone: 'bad' },
+      { from: 'job', to: 'rest', label: 'sab band', say: 'Budget khatam: Job Failed, aur chalte shards bhi band. 9 theek banks bhi ruk gaye.', tone: 'bad' },
+      { from: 'job', to: 'rest', label: 'har shard ka budget', say: 'backoffLimitPerIndex: har shard ka apna budget. Shard 1 fail, baaki 9 poore.', tone: 'good' },
+    ],
+  },
+};
+
+VISUALS['inc-inplace-resize'] = {
+  t: 'Sale ke beech CPU kam', scene: {
+    nodes: [
+      { id: 'co', col: 0, row: 0, icon: '🛒', label: 'checkout' },
+      { id: 'rc', col: 1, row: 0, icon: '🐢', label: 'rate-cache 200m' },
+      { id: 'new', col: 1, row: 1, icon: '⏳', label: 'naya Pod (20 min)' },
+    ],
+    steps: [
+      { from: 'co', to: 'rc', label: 'p50 150ms', say: 'rate-cache apni CPU limit par atka hai. Linux use 10 mein 9 baar rok raha hai (throttling).', tone: 'bad' },
+      { from: 'rc', to: 'new', label: 'apply = restart', say: 'File badal kar apply karo toh naya Pod banta hai. Recreate: purana pehle band, phir 20 minute warm-up. Sale ke beech outage.', tone: 'bad' },
+      { from: 'co', to: 'rc', label: 'resize, p50 10ms', say: 'patch pod --subresource resize: wahi Pod, naya CPU, restart nahi.', tone: 'good' },
+    ],
+  },
+};
+
+VISUALS['inc-etp-local'] = {
+  t: 'Bank ki aadhi payments gayab', scene: {
+    nodes: [
+      { id: 'lb', col: 0, row: 0, icon: '🏦', label: 'bank ka LB' },
+      { id: 'w1', col: 1, row: 0, icon: '🟢', label: 'worker (2 Pods)' },
+      { id: 'w2', col: 1, row: 1, icon: '🕳️', label: 'worker2 (0 Pods)' },
+    ],
+    steps: [
+      { from: 'lb', to: 'w1', label: '200', say: 'Bank har doosri request worker ko bhejta hai. Wahan Pods hain, jawab aata hai.', tone: 'info' },
+      { from: 'lb', to: 'w2', label: 'TIMEOUT', say: 'Local: worker2 sirf apne Pods ko bhejta hai. Apna Pod nahi, toh packet gira deta hai.', tone: 'bad' },
+      { from: 'lb', to: 'w2', label: 'anti-affinity', say: 'Required anti-affinity + matchLabelKeys: har worker par ek Pod. Dono par 200, aur bank ka IP bhi bacha.', tone: 'good' },
+    ],
+  },
+};

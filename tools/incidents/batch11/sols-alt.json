@@ -1,0 +1,64 @@
+{
+ "inc-secret-fsgroup|t0": [
+  "kubectl logs deploy/signer",
+  "kubectl get deploy signer -o yaml",
+  "kubectl patch deploy signer --type=merge -p '{\"spec\":{\"template\":{\"spec\":{\"securityContext\":{\"fsGroup\":10001}}}}}'",
+  "kubectl rollout status deploy/signer",
+  "kubectl get pods",
+  "kubectl exec deploy/signer -- ls -l /etc/tls/..data"
+ ],
+ "inc-indexed-job|t0": [
+  "kubectl describe job settle",
+  {
+   "edit": "settle.yaml",
+   "change": [
+    [
+     "  backoffLimit: 2\n",
+     "  backoffLimitPerIndex: 2\n  podFailurePolicy:\n    rules:\n    - action: FailIndex\n      onExitCodes:\n        containerName: export\n        operator: In\n        values: [42]\n"
+    ]
+   ]
+  },
+  "kubectl replace --force -f settle.yaml",
+  "kubectl wait --for=condition=failed job/settle --timeout=120s",
+  "kubectl get job settle -o jsonpath='{.status.failedIndexes}'",
+  "kubectl describe job settle"
+ ],
+ "inc-inplace-resize|t0": [
+  "kubectl describe pod rate-cache-6dddbbc5f-blds4",
+  "kubectl exec deploy/rate-cache -- cat /sys/fs/cgroup/cpu.stat",
+  "kubectl patch pod rate-cache-6dddbbc5f-blds4 --subresource resize --patch='{\"spec\":{\"containers\":[{\"name\":\"cache\",\"resources\":{\"requests\":{\"cpu\":\"300m\"},\"limits\":{\"cpu\":\"600m\"}}}]}}'",
+  "kubectl get pod rate-cache-6dddbbc5f-blds4 -o jsonpath='{.status.containerStatuses[0].resources}'",
+  "kubectl exec deploy/rate-cache -- cat /sys/fs/cgroup/cpu.max",
+  "kubectl logs deploy/checkout --tail=3"
+ ],
+ "inc-etp-local|t0": [
+  "kubectl describe svc pay-gw",
+  "kubectl get pods -o wide",
+  {
+   "edit": "pay-gw.yaml",
+   "change": [
+    [
+     "    spec:\n      containers:\n",
+     "    spec:\n      affinity:\n        podAntiAffinity:\n          requiredDuringSchedulingIgnoredDuringExecution:\n          - labelSelector:\n              matchLabels:\n                app: pay-gw\n            topologyKey: kubernetes.io/hostname\n      containers:\n"
+    ]
+   ]
+  },
+  "kubectl apply -f pay-gw.yaml",
+  "kubectl rollout status deploy/pay-gw --timeout=60s",
+  "kubectl rollout undo deploy/pay-gw",
+  "kubectl get pods -o wide",
+  {
+   "edit": "pay-gw.yaml",
+   "change": [
+    [
+     "  replicas: 2\n",
+     "  replicas: 2\n  strategy:\n    rollingUpdate:\n      maxSurge: 0\n      maxUnavailable: 1\n"
+    ]
+   ]
+  },
+  "kubectl apply -f pay-gw.yaml",
+  "kubectl rollout status deploy/pay-gw",
+  "kubectl get pods -o wide",
+  "kubectl logs bank-lb --tail=4"
+ ]
+}

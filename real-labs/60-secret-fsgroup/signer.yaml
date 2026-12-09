@@ -1,0 +1,39 @@
+# Security audit ka badlaav: app root nahi chalegi (uid 10001), aur key file sirf "owner" padhe (0400).
+# Audit ki teeno settings (runAsNonRoot, runAsUser, runAsGroup) waise hi rehni chahiye.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: signer
+  namespace: lab60
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: signer
+  template:
+    metadata:
+      labels:
+        app: signer
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+      containers:
+      - name: signer
+        image: python:3.12-alpine
+        command: ["python", "-u", "/app/signer.py"]
+        volumeMounts:
+        - name: tls
+          mountPath: /etc/tls
+          readOnly: true
+        - name: code
+          mountPath: /app
+      volumes:
+      - name: tls
+        secret:
+          secretName: signer-tls
+          defaultMode: 0400
+      - name: code
+        configMap:
+          name: signer-code

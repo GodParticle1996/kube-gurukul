@@ -1,0 +1,67 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab60
+---
+# signer: payment receipts par sign karta hai. Start par TLS key padhta hai.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: signer-code
+  namespace: lab60
+data:
+  signer.py: |
+    import sys, time
+    print('signer: /etc/tls/tls.key padh raha hoon', flush=True)
+    key = open('/etc/tls/tls.key').read()
+    print(f'signer ready: key {len(key)} bytes, port 8443', flush=True)
+    while True:
+        time.sleep(3600)
+---
+# Demo key (asli nahi).
+apiVersion: v1
+kind: Secret
+metadata:
+  name: signer-tls
+  namespace: lab60
+stringData:
+  tls.key: |-
+    -----BEGIN PRIVATE KEY-----
+    MC4CAQAwBQYDK2VwBCIEIDEMOKEYDEMOKEYDEMOKEYDEMOKEYDEMOKEYDEMO
+    -----END PRIVATE KEY-----
+  tls.crt: democert
+---
+# Audit se pehle wala signer: root ki tarah chalta tha.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: signer
+  namespace: lab60
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: signer
+  template:
+    metadata:
+      labels:
+        app: signer
+    spec:
+      containers:
+      - name: signer
+        image: python:3.12-alpine
+        command: ["python", "-u", "/app/signer.py"]
+        volumeMounts:
+        - name: tls
+          mountPath: /etc/tls
+          readOnly: true
+        - name: code
+          mountPath: /app
+      volumes:
+      - name: tls
+        secret:
+          secretName: signer-tls
+          defaultMode: 0400
+      - name: code
+        configMap:
+          name: signer-code

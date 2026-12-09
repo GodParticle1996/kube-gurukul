@@ -1,0 +1,373 @@
+{
+ "inc-secret-fsgroup|t0": [
+  "kubectl get pods",
+  "kubectl logs signer-6c96fd94fc-74rrk --previous",
+  "kubectl describe pod signer-6c96fd94fc-tcck9",
+  "kubectl exec signer-6c96fd94fc-74rrk -- id",
+  "kubectl get secret signer-tls",
+  "kubectl describe secret signer-tls",
+  "kubectl get rs",
+  "kubectl patch pod signer-6c96fd94fc-74rrk -p '{\"spec\":{\"securityContext\":{\"fsGroup\":10001}}}'",
+  {
+   "edit": "signer.yaml",
+   "change": [
+    [
+     "          defaultMode: 0400\n",
+     "          defaultMode: 0440\n"
+    ]
+   ]
+  },
+  "kubectl apply -f signer.yaml",
+  "kubectl rollout status deploy/signer --timeout=20s",
+  "kubectl get pods",
+  "kubectl logs deploy/signer",
+  {
+   "edit": "signer.yaml",
+   "change": [
+    [
+     "          defaultMode: 0440\n",
+     "          defaultMode: 400\n"
+    ]
+   ]
+  },
+  "kubectl apply -f signer.yaml",
+  "kubectl get pods",
+  {
+   "edit": "signer.yaml",
+   "change": [
+    [
+     "          defaultMode: 400\n",
+     "          defaultMode: \"0400\"\n"
+    ]
+   ]
+  },
+  "kubectl apply -f signer.yaml",
+  {
+   "edit": "signer.yaml",
+   "change": [
+    [
+     "          defaultMode: \"0400\"\n",
+     "          defaultMode: 0400\n"
+    ]
+   ]
+  },
+  {
+   "edit": "signer.yaml",
+   "change": [
+    [
+     "        runAsGroup: 10001\n",
+     "        runAsGroup: 10001\n        supplementalGroups: [10001]\n"
+    ]
+   ]
+  },
+  "kubectl apply -f signer.yaml",
+  "kubectl logs deploy/signer --tail=1",
+  {
+   "edit": "signer.yaml",
+   "change": [
+    [
+     "        supplementalGroups: [10001]\n",
+     ""
+    ]
+   ]
+  },
+  {
+   "edit": "signer.yaml",
+   "change": [
+    [
+     "        runAsUser: 10001\n",
+     "        runAsUser: 0\n"
+    ]
+   ]
+  },
+  "kubectl apply -f signer.yaml",
+  "kubectl get pods",
+  "kubectl rollout status deploy/signer --timeout=10s",
+  {
+   "edit": "signer.yaml",
+   "change": [
+    [
+     "        runAsUser: 0\n",
+     "        runAsUser: 10001\n"
+    ]
+   ]
+  },
+  {
+   "edit": "signer.yaml",
+   "change": [
+    [
+     "          defaultMode: 0400\n",
+     "          defaultMode: 0444\n"
+    ]
+   ]
+  },
+  "kubectl apply -f signer.yaml",
+  "kubectl rollout status deploy/signer",
+  "kubectl exec deploy/signer -- ls -ln /etc/tls/..data/",
+  {
+   "edit": "signer.yaml",
+   "change": [
+    [
+     "          defaultMode: 0444\n",
+     "          defaultMode: 0400\n"
+    ]
+   ]
+  },
+  {
+   "edit": "signer.yaml",
+   "change": [
+    [
+     "        runAsGroup: 10001\n",
+     "        runAsGroup: 10001\n        fsGroup: -5\n"
+    ]
+   ]
+  },
+  "kubectl apply -f signer.yaml",
+  {
+   "edit": "signer.yaml",
+   "change": [
+    [
+     "        fsGroup: -5\n",
+     "        fsGroup: 2000\n"
+    ]
+   ]
+  },
+  "kubectl apply -f signer.yaml",
+  "kubectl rollout status deploy/signer",
+  "kubectl exec deploy/signer -- id",
+  "kubectl exec deploy/signer -- ls -ln /etc/tls/..data/"
+ ],
+ "inc-indexed-job|t0": [
+  "kubectl get job settle -o yaml",
+  "kubectl describe pod settle-1-4jxn2",
+  "kubectl logs settle-3-7mvj8",
+  "kubectl get events",
+  "kubectl patch job settle --type=merge -p '{\"spec\":{\"backoffLimit\":10}}'",
+  "kubectl describe job settle",
+  {
+   "edit": "settle.yaml",
+   "change": [
+    [
+     "  backoffLimit: 2\n",
+     "  backoffLimit: 7\n"
+    ]
+   ]
+  },
+  "kubectl delete job settle",
+  "kubectl apply -f settle.yaml",
+  {
+   "edit": "settle.yaml",
+   "change": [
+    [
+     "  backoffLimit: 7\n",
+     "  backoffLimit: 50\n"
+    ]
+   ]
+  },
+  "kubectl apply -f settle.yaml",
+  "kubectl get job settle",
+  "kubectl describe job settle",
+  {
+   "edit": "settle.yaml",
+   "change": [
+    [
+     "  backoffLimit: 50\n",
+     "  backoffLimit: 50\n  maxFailedIndexes: 3\n"
+    ]
+   ]
+  },
+  "kubectl replace --force -f settle.yaml",
+  "kubectl get jobs",
+  {
+   "edit": "settle.yaml",
+   "change": [
+    [
+     "  backoffLimit: 50\n  maxFailedIndexes: 3\n",
+     "  backoffLimitPerIndex: 1\n  maxFailedIndexes: 0\n"
+    ]
+   ]
+  },
+  "kubectl create -f settle.yaml",
+  "kubectl get job settle",
+  "kubectl describe job settle",
+  {
+   "edit": "settle.yaml",
+   "change": [
+    [
+     "  maxFailedIndexes: 0\n",
+     "  maxFailedIndexes: 3\n  podFailurePolicy:\n    rules:\n    - action: FailJob\n      onExitCodes:\n        operator: In\n        values: [42]\n"
+    ]
+   ]
+  },
+  "kubectl apply -f settle.yaml",
+  "kubectl delete job settle",
+  "kubectl apply -f settle.yaml",
+  "kubectl get job settle",
+  {
+   "edit": "settle.yaml",
+   "change": [
+    [
+     "  backoffLimitPerIndex: 1\n  maxFailedIndexes: 3\n",
+     "  backoffLimit: 2\n"
+    ]
+   ]
+  },
+  {
+   "edit": "settle.yaml",
+   "change": [
+    [
+     "    - action: FailJob\n",
+     "    - action: FailIndex\n"
+    ]
+   ]
+  },
+  "kubectl replace --force -f settle.yaml",
+  {
+   "edit": "settle.yaml",
+   "change": [
+    [
+     "  backoffLimit: 2\n",
+     "  backoffLimitPerIndex: 0\n"
+    ]
+   ]
+  },
+  "kubectl create -f settle.yaml",
+  "kubectl describe job settle",
+  {
+   "edit": "settle.yaml",
+   "change": [
+    [
+     "  backoffLimitPerIndex: 0\n",
+     "  backoffLimitPerIndex: 1\n  maxFailedIndexes: 3\n"
+    ]
+   ]
+  },
+  {
+   "edit": "settle.yaml",
+   "change": [
+    [
+     "  podFailurePolicy:\n    rules:\n    - action: FailIndex\n      onExitCodes:\n        operator: In\n        values: [42]\n",
+     ""
+    ]
+   ]
+  },
+  "kubectl delete job settle",
+  "kubectl apply -f settle.yaml",
+  "kubectl get pods -l batch.kubernetes.io/job-completion-index=1",
+  "kubectl get job settle"
+ ],
+ "inc-inplace-resize|t0": [
+  "kubectl logs deploy/rate-cache",
+  "kubectl get rs",
+  "kubectl exec rate-cache-6dddbbc5f-blds4 -- cat /sys/fs/cgroup/cpu.max",
+  "kubectl top pods",
+  "kubectl patch pod rate-cache-6dddbbc5f-blds4 -p '{\"spec\":{\"containers\":[{\"name\":\"cache\",\"resources\":{\"requests\":{\"cpu\":\"500m\"},\"limits\":{\"cpu\":\"1\"}}}]}}'",
+  "kubectl set resources pod rate-cache-6dddbbc5f-blds4 --limits=cpu=1",
+  "kubectl patch pod rate-cache-6dddbbc5f-blds4 --subresource resize -p '{\"spec\":{\"containers\":[{\"name\":\"cache\",\"resources\":{\"requests\":{\"cpu\":\"1\",\"memory\":\"128Mi\"},\"limits\":{\"cpu\":\"1\",\"memory\":\"128Mi\"}}}]}}'",
+  "kubectl patch pod rate-cache-6dddbbc5f-blds4 --subresource resize -p '{\"spec\":{\"containers\":[{\"name\":\"cache\",\"resources\":{\"requests\":{\"cpu\":\"64\"},\"limits\":{\"cpu\":\"64\"}}}]}}'",
+  "kubectl patch pod rate-cache-6dddbbc5f-blds4 --subresource resize -p '{\"spec\":{\"containers\":[{\"name\":\"cache\",\"resources\":{\"requests\":{\"cpu\":\"2\"},\"limits\":{\"cpu\":\"1\"}}}]}}'",
+  "kubectl patch pod rate-cache-6dddbbc5f-blds4 --subresource resize --type=merge -p '{\"spec\":{\"containers\":[{\"name\":\"cache\",\"resources\":{\"requests\":{\"cpu\":\"500m\"},\"limits\":{\"cpu\":\"1\"}}}]}}'",
+  "kubectl scale deploy/rate-cache --replicas=2",
+  {
+   "edit": "rate-cache.yaml",
+   "change": [
+    [
+     "            cpu: 200m\n",
+     "            cpu: \"1\"\n"
+    ]
+   ]
+  },
+  "kubectl apply -f rate-cache.yaml",
+  "kubectl get pods",
+  "kubectl logs deploy/checkout --tail=3",
+  "kubectl get pods",
+  "kubectl rollout status deploy/rate-cache",
+  "kubectl logs deploy/checkout --tail=2",
+  "kubectl patch pod rate-cache-7c9fb54986-jsx87 --subresource resize -p '{\"spec\":{\"containers\":[{\"name\":\"cache\",\"resources\":{\"requests\":{\"cpu\":\"500m\"},\"limits\":{\"cpu\":\"1500m\"}}}]}}'",
+  "kubectl get pods",
+  "kubectl logs deploy/checkout --tail=2"
+ ],
+ "inc-etp-local|t0": [
+  "kubectl logs bank-lb --tail=4",
+  "kubectl get pods -o wide",
+  "kubectl describe svc pay-gw",
+  "kubectl patch svc pay-gw -p '{\"spec\":{\"externalTrafficPolicy\":\"Cluster\"}}'",
+  "kubectl logs bank-lb --tail=4",
+  "kubectl logs deploy/pay-gw --tail=3",
+  "kubectl patch svc pay-gw -p '{\"spec\":{\"externalTrafficPolicy\":\"Local\"}}'",
+  "kubectl delete pod pay-gw-7bbc8fd479-h2g7l",
+  "kubectl get pods -o wide",
+  "kubectl logs bank-lb --tail=4",
+  "kubectl scale deploy/pay-gw --replicas=4",
+  "kubectl get pods -o wide",
+  "kubectl scale deploy/pay-gw --replicas=2",
+  "kubectl get pods -o wide",
+  {
+   "edit": "pay-gw.yaml",
+   "change": [
+    [
+     "    spec:\n      containers:\n",
+     "    spec:\n      affinity:\n        podAntiAffinity:\n          preferredDuringSchedulingIgnoredDuringExecution:\n          - weight: 100\n            podAffinityTerm:\n              labelSelector:\n                matchLabels:\n                  app: pay-gw\n              topologyKey: kubernetes.io/hostname\n      containers:\n"
+    ]
+   ]
+  },
+  "kubectl apply -f pay-gw.yaml",
+  "kubectl rollout status deploy/pay-gw",
+  "kubectl get pods -o wide",
+  "kubectl logs bank-lb --tail=4",
+  {
+   "edit": "pay-gw.yaml",
+   "change": [
+    [
+     "    spec:\n      affinity:\n        podAntiAffinity:\n          preferredDuringSchedulingIgnoredDuringExecution:\n          - weight: 100\n            podAffinityTerm:\n              labelSelector:\n                matchLabels:\n                  app: pay-gw\n              topologyKey: kubernetes.io/hostname\n      containers:\n",
+     "    spec:\n      affinity:\n        podAntiAffinity:\n          requiredDuringSchedulingIgnoredDuringExecution:\n          - labelSelector:\n              matchLabels:\n                app: pay-gw\n            topologyKey: kubernetes.io/hostname\n      containers:\n"
+    ]
+   ]
+  },
+  "kubectl apply -f pay-gw.yaml",
+  "kubectl rollout status deploy/pay-gw --timeout=60s",
+  "kubectl get pods -o wide",
+  "kubectl describe pod pay-gw-64c44fc55c-mqkjk",
+  {
+   "edit": "pay-gw.yaml",
+   "change": [
+    [
+     "    spec:\n      affinity:\n        podAntiAffinity:\n          requiredDuringSchedulingIgnoredDuringExecution:\n          - labelSelector:\n              matchLabels:\n                app: pay-gw\n            topologyKey: kubernetes.io/hostname\n      containers:\n",
+     "    spec:\n      affinity:\n        podAntiAffinity:\n          requiredDuringSchedulingIgnoredDuringExecution:\n          - labelSelector:\n              matchLabels:\n                app: pay-gw\n            matchLabelKeys:\n            - pod-template-hash\n            topologyKey: kubernetes.io/hostname\n      containers:\n"
+    ]
+   ]
+  },
+  "kubectl apply -f pay-gw.yaml",
+  "kubectl rollout status deploy/pay-gw --timeout=60s",
+  "kubectl get pods -o wide",
+  "kubectl rollout undo deploy/pay-gw",
+  "kubectl rollout status deploy/pay-gw --timeout=30s",
+  "kubectl get pods -o wide",
+  {
+   "edit": "pay-gw.yaml",
+   "change": [
+    [
+     "    spec:\n      affinity:\n        podAntiAffinity:\n          requiredDuringSchedulingIgnoredDuringExecution:\n          - labelSelector:\n              matchLabels:\n                app: pay-gw\n            matchLabelKeys:\n            - pod-template-hash\n            topologyKey: kubernetes.io/hostname\n      containers:\n",
+     "    spec:\n      containers:\n"
+    ]
+   ]
+  },
+  "kubectl apply -f pay-gw.yaml",
+  "kubectl rollout status deploy/pay-gw",
+  "kubectl get pods -o wide",
+  "kubectl logs bank-lb --tail=4",
+  {
+   "edit": "pay-gw.yaml",
+   "change": [
+    [
+     "    spec:\n      containers:\n",
+     "    spec:\n      topologySpreadConstraints:\n      - maxSkew: 1\n        topologyKey: kubernetes.io/hostname\n        whenUnsatisfiable: DoNotSchedule\n        labelSelector:\n          matchLabels:\n            app: pay-gw\n        matchLabelKeys:\n        - pod-template-hash\n      containers:\n"
+    ]
+   ]
+  },
+  "kubectl apply -f pay-gw.yaml",
+  "kubectl rollout status deploy/pay-gw",
+  "kubectl get pods -o wide",
+  "kubectl logs bank-lb --tail=4"
+ ]
+}

@@ -1,0 +1,96 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab63
+---
+# pay-gw ka server: /pay par client ka IP dekhta hai. Bank ka IP (BANK_IP) ho toh ok, warna fraud check fail.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pay-gw-code
+  namespace: lab63
+data:
+  server.py: |
+    import os, time
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    POD = os.environ.get('HOSTNAME', '?')
+    BANK = os.environ.get('BANK_IP', '')
+    class H(BaseHTTPRequestHandler):
+        def do_GET(self):
+            ip = self.client_address[0]
+            if self.path == '/healthz':
+                self.send_response(200); self.send_header('Content-Length', '3'); self.end_headers(); self.wfile.write(b'ok\n'); return
+            ok = 'ok' if ip == BANK else 'FRAUD-CHECK FAIL: anjaan IP'
+            print(f'{time.strftime("%H:%M:%S")} {self.path} client={ip} ({ok})', flush=True)
+            body = f'{POD}\n'.encode()
+            self.send_response(200); self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)
+        def log_message(self, *a): pass
+    print(f'pay-gw start: port 8080, bank ka IP {BANK}', flush=True)
+    ThreadingHTTPServer(('', 8080), H).serve_forever()
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: bank-lb-script
+  namespace: lab63
+data:
+  loop.sh: |
+    #!/bin/sh
+    # Bank ka load balancer (nakli): dono workers ke NodePort par baari-baari request. Health check nahi karta.
+    while true; do
+      for ip in $W_IPS; do
+        ts=$(date +%H:%M:%S)
+        out=$(curl -s -m 2 -w ' %{http_code} %{time_total}' "http://$ip:30480/pay"); rc=$?
+        set -- $out
+        if [ "$rc" = 0 ]; then printf '%s %s:30480 -> %s in %.3fs (%s)\n' "$ts" "$ip" "$2" "$3" "$1"
+        else printf '%s %s:30480 -> TIMEOUT %.3fs (curl exit %s)\n' "$ts" "$ip" "$2" "$rc"; fi
+      done
+      sleep 1
+    done
+---
+# Bank yahan aata hai: har worker par NodePort 30480. Local = node sirf apne Pods ko bhejta hai,
+# aur client ka IP nahi badalta (fraud check ke liye zaroori).
+apiVersion: v1
+kind: Service
+metadata:
+  name: pay-gw
+  namespace: lab63
+spec:
+  type: NodePort
+  externalTrafficPolicy: Local
+  selector:
+    app: pay-gw
+  ports:
+  - port: 80
+    targetPort: http
+    nodePort: 30480
+---
+# Bank ka LB: control-plane node ke network se (hostNetwork) dono workers ko bhejta hai.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: bank-lb
+  namespace: lab63
+spec:
+  hostNetwork: true
+  nodeSelector:
+    node-role.kubernetes.io/control-plane: ""
+  tolerations:
+  - operator: Exists
+  containers:
+  - name: lb
+    image: curlimages/curl:8.11.1
+    command: ["sh", "/lb/loop.sh"]
+    env:
+    - name: W_IPS
+      valueFrom:
+        configMapKeyRef:
+          name: bank-info
+          key: W_IPS
+    volumeMounts:
+    - name: lb
+      mountPath: /lb
+  volumes:
+  - name: lb
+    configMap:
+      name: bank-lb-script

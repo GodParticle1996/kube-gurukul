@@ -1,0 +1,42 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab61
+---
+# Banks ki input files. bank-1 ne apna format badal diya (header galat).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: bank-files
+  namespace: lab61
+data:
+  bank-0.csv: |
+    txn_id,amount,currency
+    T001,1250,INR
+  bank-1.csv: |
+    TXN;AMT;CUR
+    T101;1250;INR
+  bank-2.csv: |
+    txn_id,amount,currency
+    T201,1250,INR
+  bank-3.csv: |
+    txn_id,amount,currency
+    T301,1250,INR
+  bank-4.csv: |
+    txn_id,amount,currency
+    T401,1250,INR
+  bank-5.csv: |
+    txn_id,amount,currency
+    T501,1250,INR
+  bank-6.csv: |
+    txn_id,amount,currency
+    T601,1250,INR
+  bank-7.csv: |
+    txn_id,amount,currency
+    T701,1250,INR
+  bank-8.csv: |
+    txn_id,amount,currency
+    T801,1250,INR
+  bank-9.csv: |
+    txn_id,amount,currency
+    T901,1250,INR

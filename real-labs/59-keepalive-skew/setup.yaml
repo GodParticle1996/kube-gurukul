@@ -1,0 +1,132 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab59
+---
+# pay-api ka server: har 10s mein apna hisaab chhaapta hai (requests, khule connections).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pay-api-code
+  namespace: lab59
+data:
+  server.py: |
+    import os, signal, threading, time
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    POD = os.environ.get('HOSTNAME', '?')
+    MAX = int(os.environ.get('MAX_REQUESTS_PER_CONN', '0') or 0)
+    lock = threading.Lock(); served = 0; conns = 0
+    class H(BaseHTTPRequestHandler):
+        protocol_version = 'HTTP/1.1'
+        def setup(self):
+            global conns
+            super().setup(); self.n = 0
+            with lock: conns += 1
+        def finish(self):
+            global conns
+            super().finish()
+            with lock: conns -= 1
+        def log_message(self, *a): pass
+        def do_GET(self):
+            global served
+            body = (POD + '\n').encode()
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/plain')
+            self.send_header('Content-Length', str(len(body)))
+            if self.path != '/healthz':
+                self.n += 1
+                with lock: served += 1
+                if MAX and self.n >= MAX:
+                    self.send_header('Connection', 'close'); self.close_connection = True
+            self.end_headers(); self.wfile.write(body)
+    def report():
+        global served
+        while True:
+            time.sleep(10)
+            with lock: n, c, served = served, conns, 0
+            print(f'pay-api: pichhle 10s mein {n} requests, {c} khule connections', flush=True)
+    # Pod band ho (SIGTERM) toh turant niklo: rollout mein 30s ka intezaar nahi.
+    signal.signal(signal.SIGTERM, lambda *a: os._exit(0))
+    threading.Thread(target=report, daemon=True).start()
+    print(f'pay-api start: port 8080, MAX_REQUESTS_PER_CONN={MAX or "unlimited"}', flush=True)
+    ThreadingHTTPServer(('', 8080), H).serve_forever()
+---
+# checkout (doosri team ka code): pay-api ki taraf 6 keep-alive connections, har 10s ka hisaab.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: checkout-code
+  namespace: lab59
+data:
+  client.py: |
+    import http.client, os, threading, time, collections
+    N = int(os.environ.get('CONNS', '6')); GAP = float(os.environ.get('GAP', '0.1'))
+    lock = threading.Lock(); seen = collections.Counter(); errs = 0
+    def worker():
+        global errs
+        c = http.client.HTTPConnection('pay-api', 80, timeout=3)
+        while True:
+            try:
+                c.request('GET', '/charge'); r = c.getresponse(); pod = r.read().decode().strip()
+                with lock: seen[pod] += 1
+            except Exception:
+                with lock: errs += 1
+                c.close(); time.sleep(0.5)
+            time.sleep(GAP)
+    for _ in range(N): threading.Thread(target=worker, daemon=True).start()
+    print(f'checkout start: {N} keep-alive connections pay-api ki taraf', flush=True)
+    while True:
+        time.sleep(10)
+        with lock: snap, e = dict(seen), errs; seen.clear(); errs = 0
+        parts = ', '.join(f'{p}={n}' for p, n in sorted(snap.items()))
+        print(f'checkout: pichhle 10s → {parts or "koi jawab nahi"}' + (f' (errors {e})' if e else ''), flush=True)
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pay-api
+  namespace: lab59
+spec:
+  selector:
+    app: pay-api
+  ports:
+  - port: 80
+    targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: checkout
+  namespace: lab59
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: checkout
+  template:
+    metadata:
+      labels:
+        app: checkout
+    spec:
+      containers:
+      - name: checkout
+        image: python:3.12-alpine
+        command: ["python", "-u", "/app/client.py"]
+        volumeMounts:
+        - name: code
+          mountPath: /app
+      volumes:
+      - name: code
+        configMap:
+          name: checkout-code
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: client
+  namespace: lab59
+spec:
+  containers:
+  - name: client
+    image: curlimages/curl:8.11.1
+    command: ["sleep", "infinity"]

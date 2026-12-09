@@ -176,6 +176,18 @@ kubectl delete crd reports.chaipay.io --ignore-not-found` },
     start: './setup.sh                 # receipt-api v3 (logs file mein), pehle Evicted Pod tak rukta hai' },  { id: '55-port-rename', num: '55', icon: '🔌', title: 'Naam badla, raasta toota', mins: 10,
     concept: 'Service ka named targetPort', decision: 'Service badlo, Pod badlo, ya rollback?', levels: ['inc-port-rename'], trees: [],
     start: './setup.sh                 # pay-api v1, phir v2 release (port ka naam badla)' },
+  { id: '56-readonly-root', num: '56', icon: '🧊', title: 'Read-only disk, nginx band', mins: 12,
+    concept: 'readOnlyRootFilesystem aur emptyDir', decision: 'Hardening hatao ya likhne ki jagah do?', levels: ['inc-readonly-root'], trees: [],
+    start: './setup.sh                 # web v1, phir v2 release (readOnlyRootFilesystem: true)' },
+  { id: '57-pod-failure-policy', num: '57', icon: '🧾', title: 'Galat input, paanch baar', mins: 12,
+    concept: 'Job podFailurePolicy (FailJob, Ignore)', decision: 'Kaunsi galti par retry, kaunsi par turant ruko?', levels: ['inc-pod-failure-policy'], trees: [],
+    start: './setup.sh                 # refund-batch Job (row 41 galat, ~3 min mein Failed)' },
+  { id: '58-hpa-replicas', num: '58', icon: '📉', title: 'Deploy aaya, Pods gire', mins: 15,
+    concept: 'HPA aur file ka replicas (last-applied)', decision: 'replicas file mein rakho, ya HPA ko do?', levels: ['inc-hpa-replicas'], trees: [],
+    start: './setup.sh                 # HPA (min 6) + pay-api v1, phir CI jaisa v2 deploy (Pods girte hain)' },
+  { id: '59-keepalive-skew', num: '59', icon: '🧷', title: 'Pods badhaye, load nahi bata', mins: 15,
+    concept: 'Keep-alive connections aur Service load balancing', decision: 'Aur Pods, restart, ya connection ki had?', levels: ['inc-keepalive-skew'], trees: [],
+    start: './setup.sh                 # pay-api 2 Pods + checkout (6 keep-alive), phir 2 se 6 Pods' },
 ];
 
 KG.realLabsForLevel = levelId => KG.realLabs.filter(l => (l.levels || []).includes(levelId));

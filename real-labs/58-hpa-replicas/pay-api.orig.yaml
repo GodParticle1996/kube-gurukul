@@ -1,0 +1,31 @@
+# pay-api: CI har release par yahi file chalata hai: kubectl apply -f pay-api.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pay-api
+  namespace: lab58
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: pay-api
+  template:
+    metadata:
+      labels:
+        app: pay-api
+    spec:
+      containers:
+      - name: api
+        image: nginx:1.27-alpine
+        env:
+        - name: VERSION
+          value: v2
+        resources:
+          requests:
+            cpu: 50m
+            memory: 32Mi
+        readinessProbe:
+          httpGet:
+            path: /
+            port: 80
+          periodSeconds: 2

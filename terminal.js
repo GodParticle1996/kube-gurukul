@@ -775,7 +775,8 @@ KG.renderers.terminal = function renderTerminal(stage, arena, onDone) {
         // {pass:true} → yeh rule is command ka nahi, aage dekho; {unscripted:'kubectl x'} → object maujood hai, par yeh roop scripted nahi.
         if (text && typeof text === 'object' && text.pass) continue;
         if (text && typeof text === 'object' && text.unscripted) { notScripted(norm, text.unscripted); return; }
-        if (text && typeof text === 'object' && text.err) print('err', text.err);
+        // {out, err}: pehle stdout (jaise replace --force ka "deleted"), phir error.
+        if (text && typeof text === 'object' && text.err) { if (text.out) print('ok', text.out); print('err', text.err); }
         else if (text) print(r.err ? 'err' : 'ok', text);
         return;
       }

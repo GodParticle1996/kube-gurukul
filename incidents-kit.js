@@ -331,6 +331,8 @@
       if (!v?.name) return invalid(`${prefix}.volumes[${i}].name: Required value`);
       if (v.emptyDir?.sizeLimit != null && Number.isNaN(qty(v.emptyDir.sizeLimit))) return qtyError(doc.kind);
       if (v.emptyDir?.medium != null && !['', 'Memory'].includes(v.emptyDir.medium)) return invalid(`${prefix}.volumes[${i}].emptyDir.medium: Unsupported value: "${v.emptyDir.medium}"`);
+      // kind v1.37 (cap-b10 out-ro4): ek naam ke do volumes.
+      if (ps.volumes.slice(0, i).some(x => x?.name === v.name)) return invalid(`${prefix}.volumes[${i}].name: Duplicate value: "${v.name}"`);
     }
     const names = new Set();
     for (const group of ['containers','initContainers']) {
@@ -368,6 +370,8 @@
           if (!mount?.mountPath) return invalid(`${path}.volumeMounts[${j}].mountPath: Required value`);
           // StatefulSet: volumeClaimTemplates ke naam bhi volume hain.
           if (![...(ps.volumes || []), ...(doc.kind === 'StatefulSet' ? (doc.spec.volumeClaimTemplates || []).map(t => t.metadata || {}) : [])].some(v => v?.name === mount.name)) return invalid(`${path}.volumeMounts[${j}].name: Not found: "${mount.name}"`);
+          // kind v1.37 (cap-b10 out-ro4): ek hi jagah do mounts.
+          if (ctr.volumeMounts.slice(0, j).some(x => x?.mountPath === mount.mountPath)) return invalid(`${path}.volumeMounts[${j}].mountPath: Invalid value: "${mount.mountPath}": must be unique`);
         }
       }
     }

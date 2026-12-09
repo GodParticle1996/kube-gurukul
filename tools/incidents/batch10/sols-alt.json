@@ -1,0 +1,78 @@
+{
+ "inc-readonly-root|t0": [
+  "kubectl logs deploy/web",
+  "kubectl logs web-6f99bbffb8-v7vsj --previous --tail=2",
+  {
+   "edit": "web.yaml",
+   "change": [
+    [
+     "          readOnlyRootFilesystem: true\n",
+     "          readOnlyRootFilesystem: true\n        volumeMounts:\n        - name: nginx-cache\n          mountPath: /var/cache/nginx\n        - name: nginx-run\n          mountPath: /var/run\n      volumes:\n      - name: nginx-cache\n        emptyDir: {}\n      - name: nginx-run\n        emptyDir:\n          medium: Memory\n"
+    ]
+   ]
+  },
+  "kubectl apply -f web.yaml",
+  "kubectl rollout status deploy/web",
+  "kubectl get pods",
+  "kubectl exec deploy/web -- touch /etc/nginx/hack.conf"
+ ],
+ "inc-pod-failure-policy|t0": [
+  "kubectl get pods",
+  "kubectl describe pod refund-batch-jp9kr",
+  "kubectl logs job/refund-batch",
+  "cat refund-batch.yaml",
+  {
+   "edit": "refund-batch.yaml",
+   "change": [
+    [
+     "  backoffLimit: 4\n",
+     "  backoffLimit: 4\n  podFailurePolicy:\n    rules:\n    - action: FailJob\n      onExitCodes:\n        containerName: refund\n        operator: In\n        values: [42]\n"
+    ]
+   ]
+  },
+  "kubectl delete job refund-batch",
+  "kubectl create -f refund-batch.yaml",
+  "kubectl get jobs"
+ ],
+ "inc-hpa-replicas|t0": [
+  "kubectl describe hpa pay-api",
+  "kubectl get events --field-selector reason=ScalingReplicaSet",
+  {
+   "edit": "pay-api.yaml",
+   "change": [
+    [
+     "  replicas: 2\n",
+     ""
+    ],
+    [
+     "value: v2",
+     "value: v3"
+    ]
+   ]
+  },
+  "kubectl apply --server-side -f pay-api.yaml",
+  "kubectl get deploy pay-api"
+ ],
+ "inc-keepalive-skew|t0": [
+  "kubectl logs deploy/checkout --tail=2",
+  "kubectl get pods",
+  "kubectl logs pay-api-65c77d99d8-vzjdl --tail=1",
+  "kubectl exec client -- curl -s pay-api",
+  {
+   "edit": "pay-api.yaml",
+   "change": [
+    [
+     "  replicas: 6\n",
+     "  replicas: 8\n"
+    ],
+    [
+     "        image: python:3.12-alpine\n",
+     "        image: python:3.12-alpine\n        env:\n        - name: MAX_REQUESTS_PER_CONN\n          value: \"100\"\n"
+    ]
+   ]
+  },
+  "kubectl apply -f pay-api.yaml",
+  "kubectl rollout status deploy/pay-api",
+  "kubectl logs deploy/checkout --tail=1"
+ ]
+}

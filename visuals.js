@@ -2170,3 +2170,63 @@ VISUALS['inc-port-rename'] = {
     ],
   },
 };
+
+VISUALS['inc-readonly-root'] = {
+  t: 'Read-only disk, nginx band', scene: {
+    nodes: [
+      { id: 'nginx', col: 0, row: 0, icon: '🌐', label: 'nginx (v2)' },
+      { id: 'cache', col: 1, row: 0, icon: '🗂️', label: '/var/cache/nginx' },
+      { id: 'run', col: 1, row: 1, icon: '📌', label: '/run/nginx.pid' },
+    ],
+    steps: [
+      { from: 'nginx', to: 'cache', label: 'mkdir client_temp', say: 'readOnlyRootFilesystem: image ke saare folders read-only. nginx temp folder nahi bana paaya, toh band.', tone: 'bad' },
+      { from: 'nginx', to: 'cache', label: 'emptyDir', say: '/var/cache/nginx par emptyDir lagaya. Temp folders ban gaye. Ab agla error: nginx.pid.', tone: 'info' },
+      { from: 'nginx', to: 'run', label: 'emptyDir', say: '/run par bhi emptyDir. nginx chal gaya. Baaki image ab bhi read-only: hardening zinda.', tone: 'good' },
+    ],
+  },
+};
+
+VISUALS['inc-pod-failure-policy'] = {
+  t: 'Galat input, paanch baar', scene: {
+    nodes: [
+      { id: 'job', col: 0, row: 0, icon: '🧾', label: 'Job refund-batch' },
+      { id: 'pod', col: 1, row: 0, icon: '📦', label: 'Pod (exit 42)' },
+      { id: 'rule', col: 2, row: 0, icon: '📏', label: 'podFailurePolicy' },
+    ],
+    steps: [
+      { from: 'job', to: 'pod', label: '5 koshish', say: 'backoffLimit 4: Job ne wahi galat file 5 baar padhi. Har baar exit 42, beech mein badhta intezaar.', tone: 'bad' },
+      { from: 'pod', to: 'rule', label: 'exit 42?', say: 'Policy dekhti hai: 42 par FailJob. Pehle hi Pod ke baad Job Failed, alert turant.', tone: 'good' },
+      { from: 'pod', to: 'job', label: 'exit 1: retry', say: 'Bank timeout (exit 1) par koi rule nahi, toh normal ginti aur retry.', tone: 'info' },
+    ],
+  },
+};
+
+VISUALS['inc-hpa-replicas'] = {
+  t: 'Deploy aaya, Pods gire', scene: {
+    nodes: [
+      { id: 'ci', col: 0, row: 0, icon: '🤖', label: 'CI: kubectl apply' },
+      { id: 'dep', col: 1, row: 0, icon: '📦', label: 'pay-api (6 Pods)' },
+      { id: 'hpa', col: 2, row: 0, icon: '📈', label: 'HPA (min 6)' },
+    ],
+    steps: [
+      { from: 'ci', to: 'dep', label: 'replicas: 2', say: 'File mein purana replicas: 2. Har deploy Pods ko 6 se 2 kar deta hai. 10 second tak 503.', tone: 'bad' },
+      { from: 'hpa', to: 'dep', label: 'wapas 6', say: 'HPA ne dekha: min se kam. Wapas 6. Dono ek hi field ke liye lad rahe hain.', tone: 'info' },
+      { from: 'ci', to: 'dep', label: 'bina replicas', say: 'File se replicas hataya, aur set-last-applied se kubectl ki yaad se bhi. Ab ginti sirf HPA ki.', tone: 'good' },
+    ],
+  },
+};
+
+VISUALS['inc-keepalive-skew'] = {
+  t: 'Pods badhaye, load nahi bata', scene: {
+    nodes: [
+      { id: 'co', col: 0, row: 0, icon: '🛒', label: 'checkout (6 conn)' },
+      { id: 'old', col: 1, row: 0, icon: '🔥', label: '2 purane Pods' },
+      { id: 'new', col: 1, row: 1, icon: '😴', label: '4 naye Pods' },
+    ],
+    steps: [
+      { from: 'co', to: 'old', label: 'keep-alive', say: 'checkout ke 6 connections 3 ghante se khule hain. Sab purane 2 Pods par.', tone: 'bad' },
+      { from: 'co', to: 'new', label: 'koi naya conn nahi', say: 'Service sirf naye connection par Pod chunti hai. Naya connection bana hi nahi, toh naye Pods khaali.', tone: 'info' },
+      { from: 'co', to: 'new', label: 'had 50', say: 'MAX_REQUESTS_PER_CONN=50: connection band hota rehta hai, naya kisi bhi Pod par. Load bant gaya.', tone: 'good' },
+    ],
+  },
+};

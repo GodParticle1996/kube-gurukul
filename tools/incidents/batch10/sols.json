@@ -1,0 +1,254 @@
+{
+ "inc-readonly-root|t0": [
+  "kubectl get pods",
+  "kubectl rollout status deploy/web --timeout=10s",
+  "kubectl get deploy web",
+  "kubectl get rs",
+  "kubectl describe pod web-6f99bbffb8-v7vsj",
+  "kubectl logs web-6f99bbffb8-v7vsj --previous",
+  "kubectl get events",
+  "kubectl exec client -- curl -sI web",
+  {
+   "edit": "web.yaml",
+   "change": [
+    [
+     "          readOnlyRootFilesystem: true\n",
+     "          readOnlyRootFilesystem: false\n"
+    ]
+   ]
+  },
+  "kubectl apply -f web.yaml",
+  "kubectl rollout status deploy/web",
+  {
+   "edit": "web.yaml",
+   "change": [
+    [
+     "          readOnlyRootFilesystem: false\n",
+     "          readOnlyRootFilesystem: true\n        volumeMounts:\n        - name: tmp\n          mountPath: /tmp\n      volumes:\n      - name: tmp\n        emptyDir: {}\n"
+    ]
+   ]
+  },
+  "kubectl apply -f web.yaml",
+  "kubectl get pods",
+  "kubectl logs web-6fd4d78bc6-prltx",
+  {
+   "edit": "web.yaml",
+   "change": [
+    [
+     "          mountPath: /tmp\n",
+     "          mountPath: /var/cache\n"
+    ]
+   ]
+  },
+  "kubectl apply -f web.yaml",
+  "kubectl get pods",
+  {
+   "edit": "web.yaml",
+   "change": [
+    [
+     "          mountPath: /var/cache\n",
+     "          mountPath: /var/cache/nginx\n"
+    ]
+   ]
+  },
+  "kubectl apply -f web.yaml",
+  "kubectl get pods",
+  "kubectl rollout undo deploy/web",
+  "kubectl get pods",
+  "kubectl rollout history deploy/web",
+  {
+   "edit": "web.yaml",
+   "change": [
+    [
+     "        volumeMounts:\n        - name: tmp\n          mountPath: /var/cache/nginx\n      volumes:\n      - name: tmp\n        emptyDir: {}\n",
+     "        volumeMounts:\n        - name: cache\n          mountPath: /var/cache/nginx\n        - name: run\n          mountPath: /run\n      volumes:\n      - name: cache\n        emptyDir: {}\n      - name: run\n        emptyDir: {}\n"
+    ]
+   ]
+  },
+  "kubectl apply -f web.yaml",
+  "kubectl rollout status deploy/web",
+  "kubectl get pods",
+  "kubectl exec web-6c87db8f78-c468x -- touch /usr/share/nginx/html/hack.html"
+ ],
+ "inc-pod-failure-policy|t0": [
+  "kubectl get jobs",
+  "kubectl describe job refund-batch",
+  "kubectl logs job/refund-batch",
+  "kubectl logs refund-batch-jp9kr --previous",
+  "kubectl get pods -o yaml",
+  {
+   "edit": "refund-batch.yaml",
+   "change": [
+    [
+     "  backoffLimit: 4\n",
+     "  backoffLimit: 0\n"
+    ]
+   ]
+  },
+  "kubectl apply -f refund-batch.yaml",
+  "kubectl describe job refund-batch",
+  "kubectl delete job refund-batch",
+  "kubectl apply -f refund-batch.yaml",
+  "kubectl get jobs",
+  "kubectl get pods",
+  {
+   "edit": "refund-batch.yaml",
+   "change": [
+    [
+     "  backoffLimit: 0\n",
+     "  backoffLimit: 4\n  podFailurePolicy:\n    rules:\n    - action: Fail\n      onExitCodes:\n        operator: In\n        values: [42, 1]\n"
+    ]
+   ]
+  },
+  "kubectl apply -f refund-batch.yaml",
+  {
+   "edit": "refund-batch.yaml",
+   "change": [
+    [
+     "    - action: Fail\n",
+     "    - action: FailJob\n"
+    ]
+   ]
+  },
+  "kubectl apply -f refund-batch.yaml",
+  {
+   "edit": "refund-batch.yaml",
+   "change": [
+    [
+     "        values: [42, 1]\n",
+     "        values: [1, 42]\n"
+    ]
+   ]
+  },
+  "kubectl apply -f refund-batch.yaml",
+  "kubectl replace --force -f refund-batch.yaml",
+  "kubectl describe job refund-batch",
+  {
+   "edit": "refund-batch.yaml",
+   "change": [
+    [
+     "    - action: FailJob\n      onExitCodes:\n        operator: In\n        values: [1, 42]\n",
+     "    - action: Ignore\n      onExitCodes:\n        operator: In\n        values: [42]\n"
+    ]
+   ]
+  },
+  "kubectl replace --force -f refund-batch.yaml",
+  "kubectl get jobs",
+  "kubectl get pods",
+  {
+   "edit": "refund-batch.yaml",
+   "change": [
+    [
+     "      restartPolicy: Never\n",
+     "      restartPolicy: OnFailure\n"
+    ],
+    [
+     "    - action: Ignore\n",
+     "    - action: FailJob\n"
+    ]
+   ]
+  },
+  "kubectl replace --force -f refund-batch.yaml",
+  {
+   "edit": "refund-batch.yaml",
+   "change": [
+    [
+     "      restartPolicy: OnFailure\n",
+     "      restartPolicy: Never\n"
+    ]
+   ]
+  },
+  "kubectl replace --force -f refund-batch.yaml",
+  "kubectl get pods",
+  "kubectl get events"
+ ],
+ "inc-hpa-replicas|t0": [
+  "kubectl get pods",
+  "kubectl get rs",
+  "kubectl get events",
+  "kubectl apply view-last-applied deploy/pay-api",
+  "kubectl explain deployment.spec.replicas",
+  "kubectl delete hpa pay-api",
+  {
+   "edit": "pay-api.yaml",
+   "change": [
+    [
+     "  replicas: 2\n",
+     "  replicas: 6\n"
+    ],
+    [
+     "value: v2",
+     "value: v3"
+    ]
+   ]
+  },
+  "kubectl diff -f pay-api.yaml",
+  "kubectl apply -f pay-api.yaml",
+  "kubectl rollout status deploy/pay-api",
+  {
+   "edit": "pay-api.yaml",
+   "change": [
+    [
+     "  replicas: 6\n",
+     ""
+    ]
+   ]
+  },
+  "kubectl apply -f pay-api.yaml",
+  "kubectl get deploy pay-api",
+  "kubectl describe deploy pay-api",
+  "kubectl rollout status deploy/pay-api",
+  "kubectl describe hpa pay-api",
+  "kubectl apply -f pay-api.yaml",
+  "kubectl rollout undo deploy/pay-api",
+  "kubectl get pods",
+  "kubectl diff -f pay-api.yaml",
+  "kubectl apply -f pay-api.yaml",
+  "kubectl rollout status deploy/pay-api"
+ ],
+ "inc-keepalive-skew|t0": [
+  "kubectl get pods -o wide",
+  "kubectl top pods",
+  "kubectl get endpoints pay-api",
+  "kubectl get endpointslices",
+  "kubectl describe svc pay-api",
+  "kubectl logs deploy/pay-api",
+  "kubectl logs deploy/checkout",
+  "kubectl exec client -- curl -si pay-api",
+  "kubectl scale deploy/pay-api --replicas=8",
+  "kubectl logs deploy/checkout --tail=2",
+  "kubectl rollout restart deploy/pay-api",
+  "kubectl rollout status deploy/pay-api",
+  "kubectl logs deploy/checkout --tail=2",
+  "kubectl scale deploy/pay-api --replicas=10",
+  "kubectl logs deploy/checkout --tail=1",
+  "kubectl rollout restart deploy/checkout",
+  "kubectl logs deploy/checkout --tail=1",
+  {
+   "edit": "pay-api.yaml",
+   "change": [
+    [
+     "        image: python:3.12-alpine\n",
+     "        image: python:3.12-alpine\n        env:\n        - name: MAX_REQUESTS_PER_CONN\n          value: 50\n"
+    ]
+   ]
+  },
+  "kubectl apply -f pay-api.yaml",
+  {
+   "edit": "pay-api.yaml",
+   "change": [
+    [
+     "          value: 50\n",
+     "          value: \"1\"\n"
+    ]
+   ]
+  },
+  "kubectl apply -f pay-api.yaml",
+  "kubectl rollout status deploy/pay-api",
+  "kubectl set env deploy/pay-api MAX_REQUESTS_PER_CONN=100",
+  "kubectl rollout status deploy/pay-api",
+  "kubectl scale deploy/pay-api --replicas=8",
+  "kubectl get pods",
+  "kubectl logs deploy/checkout --tail=2"
+ ]
+}

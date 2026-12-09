@@ -1,0 +1,24 @@
+# refund-batch: raat ko din bhar ke refunds bank ko bhejti hai.
+# Exit codes (payments team ka contract):
+#   0  = saare refunds chale gaye
+#   1  = bank ne timeout diya (dobara chalao, aksar theek ho jaata hai)
+#   42 = input file mein galat data (dobara chalana bekaar, insaan ko dekhna hoga)
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: refund-batch
+  namespace: lab57
+spec:
+  backoffLimit: 4
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: refund
+        image: busybox:1.36
+        command: ["sh", "-c"]
+        args:
+        - |
+          echo "refund-batch: 120 rows padh raha hoon"
+          echo "row 41: amount NaN hai, galat input"
+          exit 42

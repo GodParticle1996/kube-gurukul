@@ -1,0 +1,42 @@
+# pay-api Deployment.
+# pay-api ke env (server ki settings):
+#   MAX_REQUESTS_PER_CONN = ek connection par kitni requests; phir server "Connection: close" bhej kar
+#                           connection band karta hai. Khaali ya 0 = koi had nahi.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pay-api
+  namespace: lab59
+spec:
+  replicas: 6
+  selector:
+    matchLabels:
+      app: pay-api
+  template:
+    metadata:
+      labels:
+        app: pay-api
+    spec:
+      containers:
+      - name: api
+        image: python:3.12-alpine
+        command: ["python", "-u", "/app/server.py"]
+        ports:
+        - name: http
+          containerPort: 8080
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          periodSeconds: 2
+        resources:
+          requests:
+            cpu: 50m
+            memory: 32Mi
+        volumeMounts:
+        - name: code
+          mountPath: /app
+      volumes:
+      - name: code
+        configMap:
+          name: pay-api-code

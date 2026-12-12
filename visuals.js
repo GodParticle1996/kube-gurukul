@@ -2354,3 +2354,65 @@ VISUALS['inc-logs-rotated'] = {
     ],
   },
 };
+
+VISUALS['inc-vct-immutable'] = {
+  t: 'Backup se ledger gayab', scene: {
+    nodes: [
+      { id: 'file', col: 0, row: 0, icon: '📝', label: 'ledger.yaml' },
+      { id: 'sts', col: 1, row: 0, icon: '🗄️', label: 'StatefulSet' },
+      { id: 'pvc', col: 2, row: 0, icon: '💾', label: '3 PVCs' },
+      { id: 'snap', col: 2, row: 1, icon: '📸', label: 'snapper' },
+    ],
+    steps: [
+      { from: 'file', to: 'sts', label: 'VCT label', say: 'Backup team ne file mein volumeClaimTemplates par backup=daily joda. CI apply: field is immutable.', tone: 'bad' },
+      { from: 'snap', to: 'pvc', label: '0 PVCs', say: 'Snapper sirf backup=daily wale PVCs uthata hai. Ledger ke PVCs par label nahi: kal raat koi backup nahi.', tone: 'bad' },
+      { from: 'sts', to: 'pvc', label: 'orphan delete', say: 'StatefulSet ko --cascade=orphan se hatao: Pods aur PVCs chalte rehte hain. Naye template se dobara banao.', tone: 'info' },
+      { from: 'snap', to: 'pvc', label: 'label pvc', say: 'Purane PVCs par label haath se lagao. Template sirf naye PVCs par lagta hai.', tone: 'good' },
+    ],
+  },
+};
+VISUALS['inc-svc-imposter'] = {
+  t: 'Har teesri call gayab', scene: {
+    nodes: [
+      { id: 'client', col: 0, row: 0, icon: '📱', label: 'client' },
+      { id: 'svc', col: 1, row: 0, icon: '🔀', label: 'Service pay-api' },
+      { id: 'api', col: 2, row: 0, icon: '🐍', label: 'pay-api x2' },
+      { id: 'bf', col: 2, row: 1, icon: '🧹', label: 'pay-backfill' },
+    ],
+    steps: [
+      { from: 'client', to: 'svc', label: 'curl', say: 'Har teesri call: Could not connect (exit 7). pay-api ke dono Pods Ready hain.', tone: 'bad' },
+      { from: 'svc', to: 'bf', label: 'app=pay-api', say: 'Service label se Pods chunti hai. Backfill ki file pay-api se copy hui thi: label bhi app=pay-api.', tone: 'bad' },
+      { from: 'svc', to: 'api', label: '2 sahi IP', say: 'Backfill ko naya label do. Selector badal nahi sakta: Deployment delete karke naye label se banao.', tone: 'good' },
+    ],
+  },
+};
+VISUALS['inc-ingress-api'] = {
+  t: 'Refund ka raasta kabhi bana hi nahi', scene: {
+    nodes: [
+      { id: 'ci', col: 0, row: 0, icon: '🤖', label: 'CI deploy' },
+      { id: 'ing', col: 1, row: 0, icon: '🧾', label: 'Ingress pay-web' },
+      { id: 'web', col: 2, row: 0, icon: '🌐', label: 'pay-web' },
+      { id: 'ref', col: 2, row: 1, icon: '💸', label: 'pay-refunds' },
+    ],
+    steps: [
+      { from: 'ci', to: 'ing', label: 'v1beta1: fail', say: 'Purani file extensions/v1beta1 maangti hai. Upgrade ke baad extensions/v1beta1 API hai hi nahi. allow_failure: pipeline hari dikhi.', tone: 'bad' },
+      { from: 'ing', to: 'web', label: '/ sab le gaya', say: 'Live Ingress mein sirf / hai. /refunds/R-1001 bhi pay-web par: 404 page.', tone: 'bad' },
+      { from: 'ing', to: 'ref', label: 'v1 + Prefix', say: 'File networking.k8s.io/v1 mein: service.name, port.name aur pathType: Prefix. Ab /refunds pay-refunds par.', tone: 'good' },
+    ],
+  },
+};
+VISUALS['inc-optional-config'] = {
+  t: 'Naya fee plan chupchaap gayab', scene: {
+    nodes: [
+      { id: 'pod', col: 0, row: 0, icon: '🐍', label: 'pay-fee Pod' },
+      { id: 'old', col: 1, row: 0, icon: '❓', label: 'fee-config' },
+      { id: 'mer', col: 0, row: 1, icon: '🏪', label: 'merchant' },
+      { id: 'new', col: 1, row: 1, icon: '🧾', label: 'fee-config-v2' },
+    ],
+    steps: [
+      { from: 'pod', to: 'old', label: 'optional: true', say: 'Pod fee-config maangta hai. fee-config hai hi nahi, par optional hai: koi error nahi, koi event nahi.', tone: 'bad' },
+      { from: 'pod', to: 'mer', label: '2.5% default', say: 'App ne apna purana default use kiya: ₹50,000 par ₹1000 fee.', tone: 'bad' },
+      { from: 'pod', to: 'new', label: 'sahi naam', say: 'Naam fee-config-v2, optional hatao, apply. Ab config gayab hui toh Pod start hi nahi hoga: shor machega.', tone: 'good' },
+    ],
+  },
+};

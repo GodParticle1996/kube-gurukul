@@ -1,0 +1,30 @@
+# pay-backfill (data team, DATA-88): ledger_v2 backfill. pay-api ki manifest copy karke command badla.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pay-backfill
+  namespace: lab69
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pay-api
+      job: backfill
+  template:
+    metadata:
+      labels:
+        app: pay-api
+        job: backfill
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: api
+        image: python:3.12-alpine
+        command: [python, -u, /code/app.py, backfill]
+        volumeMounts:
+        - name: code
+          mountPath: /code
+      volumes:
+      - name: code
+        configMap:
+          name: pay-code

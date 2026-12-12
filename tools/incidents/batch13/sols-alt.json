@@ -1,0 +1,73 @@
+{
+ "inc-vct-immutable|t0": [
+  "kubectl apply -f ledger.yaml",
+  "kubectl delete statefulset/ledger --cascade=orphan",
+  "kubectl apply -f ledger.yaml",
+  "kubectl describe sts ledger",
+  "kubectl label pvc data-ledger-0 data-ledger-1 data-ledger-2 backup=daily",
+  "kubectl get pvc -l backup=daily -o wide"
+ ],
+ "inc-svc-imposter|t0": [
+  "kubectl get endpointslices -l kubernetes.io/service-name=pay-api",
+  "kubectl get pods -o wide",
+  "kubectl logs pay-backfill-7bfbcbfcd4-j6kd4 --tail=3",
+  "kubectl describe deploy pay-backfill",
+  {
+   "edit": "pay-backfill.yaml",
+   "change": [
+    [
+     "      app: pay-api\n      job: backfill\n  template:",
+     "      app: pay-backfill\n      job: backfill\n  template:"
+    ],
+    [
+     "        app: pay-api\n        job: backfill\n",
+     "        app: pay-backfill\n        job: backfill\n"
+    ]
+   ]
+  },
+  "kubectl delete deployment.apps/pay-backfill",
+  "kubectl apply -f pay-backfill.yaml",
+  "kubectl rollout status deploy/pay-backfill --timeout=60s",
+  "kubectl get pods -l app=pay-backfill",
+  "kubectl exec client -- curl -s http://pay-api.payments.svc.cluster.local/pay"
+ ],
+ "inc-ingress-api|t0": [
+  "kubectl api-resources | grep -i ingress",
+  "kubectl get ingress pay-web -o yaml",
+  "kubectl apply -f pay-web-ingress.yaml",
+  {
+   "edit": "pay-web-ingress.yaml",
+   "change": [
+    [
+     "apiVersion: extensions/v1beta1",
+     "apiVersion: networking.k8s.io/v1"
+    ],
+    [
+     "  annotations:\n    kubernetes.io/ingress.class: nginx\nspec:\n  rules:\n  - host: pay.chaipay.example\n    http:\n      paths:\n      - path: /refunds\n        backend:\n          serviceName: pay-refunds\n          servicePort: http\n      - path: /\n        backend:\n          serviceName: pay-web\n          servicePort: http",
+     "spec:\n  ingressClassName: nginx\n  rules:\n  - host: pay.chaipay.example\n    http:\n      paths:\n      - path: /\n        pathType: ImplementationSpecific\n        backend:\n          service:\n            name: pay-web\n            port:\n              number: 80\n      - path: /refunds\n        pathType: Prefix\n        backend:\n          service:\n            name: pay-refunds\n            port:\n              number: 80"
+    ]
+   ]
+  },
+  "kubectl apply -f pay-web-ingress.yaml",
+  "kubectl get ing",
+  "bash smoke-test.sh"
+ ],
+ "inc-optional-config|t0": [
+  "kubectl describe deploy pay-fee",
+  "kubectl get cm fee-config-v2 -o yaml",
+  {
+   "edit": "pay-fee.yaml",
+   "change": [
+    [
+     "            name: fee-config\n            optional: true\n",
+     "            name: fee-config-v2\n            optional: false\n"
+    ]
+   ]
+  },
+  "kubectl apply -f pay-fee.yaml",
+  "kubectl rollout status deploy/pay-fee",
+  "kubectl describe deploy pay-fee",
+  "kubectl exec deploy/pay-fee -- printenv FEE_MAX_PAISE",
+  "kubectl exec client -- curl -sS http://pay-fee.payments.svc.cluster.local/quote?amount=9000000"
+ ]
+}

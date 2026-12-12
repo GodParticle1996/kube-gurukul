@@ -1,0 +1,87 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab69
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pay-code
+  namespace: lab69
+data:
+  app.py: |
+    import http.server, os, socket, sys, time
+    MODE = sys.argv[1] if len(sys.argv) > 1 else "api"
+    if MODE == "backfill":
+        print("INFO pay-api v7 backfill worker: no HTTP server, filling ledger_v2", flush=True)
+        n = 0
+        while True:
+            n += 500; print(f"INFO backfill rows={n}", flush=True); time.sleep(5)
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = f"pay-api v7 ok pod={socket.gethostname()}\n".encode()
+            self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+        def log_message(self, *a): pass
+    print("INFO pay-api v7 listening :8080", flush=True)
+    http.server.ThreadingHTTPServer(("", 8080), H).serve_forever()
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pay-api
+  namespace: lab69
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: pay-api
+  template:
+    metadata:
+      labels:
+        app: pay-api
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: api
+        image: python:3.12-alpine
+        command: [python, -u, /code/app.py, api]
+        ports:
+        - name: http
+          containerPort: 8080
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          periodSeconds: 2
+        volumeMounts:
+        - name: code
+          mountPath: /code
+      volumes:
+      - name: code
+        configMap:
+          name: pay-code
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pay-api
+  namespace: lab69
+spec:
+  selector:
+    app: pay-api
+  ports:
+  - name: http
+    port: 80
+    targetPort: 8080
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: client
+  namespace: lab69
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+  - name: client
+    image: curlimages/curl:8.11.1
+    command: [sleep, infinity]

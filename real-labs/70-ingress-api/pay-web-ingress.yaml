@@ -1,0 +1,21 @@
+# k8s/pay-web-ingress.yaml — 2019 ki file. 3 din pehle /refunds route joda (PR #812).
+apiVersion: extensions/v1beta1
+kind: Ingress
+metadata:
+  name: pay-web
+  namespace: lab70
+  annotations:
+    kubernetes.io/ingress.class: nginx
+spec:
+  rules:
+  - host: pay.chaipay.example
+    http:
+      paths:
+      - path: /refunds
+        backend:
+          serviceName: pay-refunds
+          servicePort: http
+      - path: /
+        backend:
+          serviceName: pay-web
+          servicePort: http

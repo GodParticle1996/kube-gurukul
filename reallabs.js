@@ -218,6 +218,22 @@ kubectl delete crd reports.chaipay.io --ignore-not-found` },
     concept: 'Kubelet log rotation aur node ki purani log files', decision: 'kubectl logs par bharosa, ya node ki rotate hui files?', levels: ['inc-logs-rotated'], trees: [],
     start: './setup.sh                 # settle-worker (debug logs) deploy, ~40s mein logs rotate',
     cleanup: 'kubectl delete ns lab67' },
+  { id: '68-vct-immutable', num: '68', icon: '🗄️', title: 'Backup se ledger gayab', mins: 12,
+    concept: 'StatefulSet volumeClaimTemplates immutable hai', decision: 'StatefulSet delete, replace --force, ya orphan delete + PVC label?', levels: ['inc-vct-immutable'], trees: [],
+    start: './setup.sh                 # ledger (3 Pods + PVC), phir backup team ka CI apply (fail)',
+    cleanup: 'kubectl delete ns lab68       # PVCs bhi namespace ke saath jaate hain' },
+  { id: '69-svc-imposter', num: '69', icon: '🎭', title: 'Har teesri call gayab', mins: 10,
+    concept: 'Service selector: label milte hi koi bhi Pod Endpoints mein', decision: 'Service selector badlo, Pod relabel, ya backfill ko apna label (delete + apply)?', levels: ['inc-svc-imposter'], trees: [],
+    start: './setup.sh                 # pay-api (2 Pods) + Service, phir data team ka pay-backfill',
+    cleanup: 'kubectl delete ns lab69' },
+  { id: '70-ingress-api', num: '70', icon: '🧾', title: 'Refund ka raasta kabhi bana hi nahi', mins: 12,
+    concept: 'Hati hui API (extensions/v1beta1 Ingress) aur Ingress v1 fields', decision: 'Sirf apiVersion badlo, live edit, ya file ko poora v1 mein likho?', levels: ['inc-ingress-api'], trees: [],
+    start: './setup.sh                 # pay-web + pay-refunds, live Ingress (sirf /), aur purani CI file',
+    cleanup: 'kubectl delete ns lab70' },
+  { id: '71-optional-configmap', num: '71', icon: '💸', title: 'Naya fee plan chupchaap gayab', mins: 10,
+    concept: 'envFrom optional ConfigMap: gayab ho toh koi error nahi', decision: 'Purane naam se ConfigMap banao, set env, ya sahi naam + optional hatao?', levels: ['inc-optional-config'], trees: [],
+    start: './setup.sh                 # pay-fee (optional fee-config), naya fee-config-v2, client',
+    cleanup: 'kubectl delete ns lab71' },
 ];
 
 KG.realLabsForLevel = levelId => KG.realLabs.filter(l => (l.levels || []).includes(levelId));
@@ -267,7 +283,7 @@ KG.realLabsForLevel = levelId => KG.realLabs.filter(l => (l.levels || []).includ
       <p>Simulator mein seekha, ab <b>kind</b> cluster par karo. Har lab ek toota hua production scenario hai —
       tum diagnose + fix karte ho, aur <code>./verify.sh</code> batata hai sach mein theek hua ya nahi
       (❌ par <b>hint</b>, jawab nahi). ${KG.realLabs.filter(l => !l.untested).length} labs asli 3-node kind cluster par test kiye gaye hain
-      (labs 01–19: 2026-11-24, labs 20–23: 2026-12-03, labs 24–31: 2026-12-04, labs 32–35: 2026-12-05, labs 36–39: 2026-12-06, labs 40–47: 2026-12-07 aur 08, labs 48–51: 2026-12-08, labs 52–63: 2026-12-09, labs 64–67: 2026-12-12 — Kubernetes v1.37, Helm 4).${KG.realLabs.some(l => l.untested) ? ' <b>🧪 Naya</b> likhe labs jo abhi test nahi hue, unke card par yeh saaf likha hai.' : ''}</p>
+      (labs 01–19: 2026-11-24, labs 20–23: 2026-12-03, labs 24–31: 2026-12-04, labs 32–35: 2026-12-05, labs 36–39: 2026-12-06, labs 40–47: 2026-12-07 aur 08, labs 48–51: 2026-12-08, labs 52–63: 2026-12-09, labs 64–71: 2026-12-12 — Kubernetes v1.37, Helm 4).${KG.realLabs.some(l => l.untested) ? ' <b>🧪 Naya</b> likhe labs jo abhi test nahi hue, unke card par yeh saaf likha hai.' : ''}</p>
       <div class="dd-how"><span>✅ ${done.length}/${KG.realLabs.length} labs ho gaye</span><span>⏱️ har lab 10–25 min</span><span>🧠 ek baar mein ek lab</span></div>`));
 
     wrap.appendChild(cmdBlock('⚡ Ek baar ka setup (Docker + kind + kubectl chahiye)', 'cd kube-gurukul/real-labs\n./setup.sh            # 3-node kind cluster + metrics-server\nkubectl get nodes'));

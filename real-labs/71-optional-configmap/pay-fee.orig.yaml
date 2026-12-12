@@ -1,0 +1,32 @@
+# pay-fee Deployment. 30 Nov PR #790: "config optional karo taaki rename ke waqt Pod crash na ho".
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pay-fee
+  namespace: lab71
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pay-fee
+  template:
+    metadata:
+      labels:
+        app: pay-fee
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: fee
+        image: python:3.12-alpine
+        command: [python, -u, /code/app.py]
+        envFrom:
+        - configMapRef:
+            name: fee-config
+            optional: true
+        volumeMounts:
+        - name: code
+          mountPath: /code
+      volumes:
+      - name: code
+        configMap:
+          name: fee-code

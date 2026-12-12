@@ -1,0 +1,225 @@
+{
+ "inc-vct-immutable|t0": [
+  "kubectl get sts ledger",
+  "kubectl describe sts ledger",
+  "kubectl label pvc -l app=ledger backup=daily",
+  "kubectl get pvc -l backup=daily",
+  "kubectl label pvc data-ledger-0 backup=weekly",
+  "kubectl delete sts ledger",
+  "kubectl replace --force -f ledger.yaml",
+  "kubectl replace -f ledger.yaml",
+  "kubectl patch sts ledger --type=json -p '[{\"op\":\"add\",\"path\":\"/spec/volumeClaimTemplates/0/metadata/labels\",\"value\":{\"backup\":\"daily\"}}]'",
+  {
+   "edit": "ledger.yaml",
+   "change": [
+    [
+     "  replicas: 3\n",
+     "  replicas: 3\n  podManagementPolicy: Parallel\n"
+    ]
+   ]
+  },
+  "kubectl apply -f ledger.yaml",
+  {
+   "edit": "ledger.yaml",
+   "change": [
+    [
+     "  replicas: 3\n  podManagementPolicy: Parallel\n",
+     "  replicas: 3\n"
+    ]
+   ]
+  },
+  "kubectl delete sts ledger --cascade=orphan",
+  "kubectl get sts",
+  "kubectl describe sts ledger",
+  "kubectl describe pod ledger-0",
+  "kubectl apply -f ledger.yaml",
+  "kubectl get pvc -l backup=daily"
+ ],
+ "inc-svc-imposter|t0": [
+  "kubectl exec client -- curl -sS http://pay-api/pay",
+  "kubectl exec client -- curl -sS http://pay-api/pay",
+  "kubectl exec client -- curl -sS http://pay-api/pay",
+  "kubectl get pods -o wide",
+  "kubectl get svc pay-api -o wide",
+  "kubectl describe svc pay-api",
+  "kubectl get pods -l app=pay-api --show-labels",
+  "kubectl exec client -- curl -sS http://10.244.1.58:8080/pay",
+  "kubectl set selector svc pay-api 'app=pay-api,tier=api'",
+  "kubectl get endpoints pay-api",
+  "kubectl exec client -- curl -sS http://pay-api/pay",
+  "kubectl set selector svc pay-api app=pay-api",
+  "kubectl label pod pay-backfill-7bfbcbfcd4-j6kd4 app=pay-backfill",
+  "kubectl label pod pay-backfill-7bfbcbfcd4-j6kd4 app=pay-backfill --overwrite",
+  "kubectl get pods --show-labels",
+  "kubectl get endpointslices",
+  "kubectl delete pod pay-backfill-7bfbcbfcd4-j6kd4",
+  "kubectl scale deploy pay-backfill --replicas=0",
+  "kubectl get pods -l app=pay-api",
+  "kubectl exec client -- curl -sS http://pay-api/pay",
+  "kubectl scale deploy pay-backfill --replicas=1",
+  {
+   "edit": "pay-backfill.yaml",
+   "change": [
+    [
+     "        app: pay-api\n        job: backfill\n",
+     "        app: pay-backfill\n        job: backfill\n"
+    ]
+   ]
+  },
+  "kubectl apply -f pay-backfill.yaml",
+  {
+   "edit": "pay-backfill.yaml",
+   "change": [
+    [
+     "      app: pay-api\n      job: backfill\n  template:",
+     "      app: pay-backfill\n      job: backfill\n  template:"
+    ]
+   ]
+  },
+  "kubectl apply -f pay-backfill.yaml",
+  "kubectl delete deploy pay-backfill --cascade=orphan",
+  "kubectl delete deploy pay-backfill",
+  "kubectl get pods",
+  "kubectl apply -f pay-backfill.yaml",
+  "kubectl get endpoints pay-api",
+  "kubectl exec client -- curl -sS http://pay-api/pay"
+ ],
+ "inc-ingress-api|t0": [
+  "./smoke-test.sh",
+  "kubectl get ingress",
+  "kubectl apply -f pay-web-ingress.yaml",
+  {
+   "edit": "pay-web-ingress.yaml",
+   "change": [
+    [
+     "apiVersion: extensions/v1beta1",
+     "apiVersion: networking.k8s.io/v1"
+    ]
+   ]
+  },
+  "kubectl apply -f pay-web-ingress.yaml",
+  "kubectl convert -f pay-web-ingress.yaml --output-version networking.k8s.io/v1",
+  "kubectl explain ingress.spec.rules.http.paths.pathType",
+  {
+   "edit": "pay-web-ingress.yaml",
+   "change": [
+    [
+     "          serviceName: pay-refunds\n          servicePort: http",
+     "          service:\n            name: pay-refunds\n            port:\n              number: http"
+    ],
+    [
+     "          serviceName: pay-web\n          servicePort: http",
+     "          service:\n            name: pay-web\n            port:\n              name: http"
+    ]
+   ]
+  },
+  "kubectl apply -f pay-web-ingress.yaml",
+  {
+   "edit": "pay-web-ingress.yaml",
+   "change": [
+    [
+     "              number: http",
+     "              name: http"
+    ]
+   ]
+  },
+  "kubectl apply -f pay-web-ingress.yaml",
+  {
+   "edit": "pay-web-ingress.yaml",
+   "change": [
+    [
+     "      - path: /refunds\n",
+     "      - path: /refunds\n        pathType: prefix\n"
+    ],
+    [
+     "      - path: /\n",
+     "      - path: /\n        pathType: Prefix\n"
+    ]
+   ]
+  },
+  "kubectl apply -f pay-web-ingress.yaml",
+  {
+   "edit": "pay-web-ingress.yaml",
+   "change": [
+    [
+     "pathType: prefix",
+     "pathType: Exact"
+    ]
+   ]
+  },
+  "kubectl apply -f pay-web-ingress.yaml",
+  "./smoke-test.sh",
+  "kubectl delete ingress pay-web",
+  "kubectl edit ingress pay-web",
+  {
+   "edit": "pay-web-ingress.yaml",
+   "change": [
+    [
+     "pathType: Exact",
+     "pathType: Prefix"
+    ],
+    [
+     "            name: pay-refunds\n            port:\n              name: http",
+     "            name: pay-refunds\n            port:\n              name: \"80\""
+    ]
+   ]
+  },
+  "kubectl apply -f pay-web-ingress.yaml",
+  {
+   "edit": "pay-web-ingress.yaml",
+   "change": [
+    [
+     "              name: \"80\"",
+     "              name: http"
+    ]
+   ]
+  },
+  "kubectl apply -f pay-web-ingress.yaml",
+  "kubectl get ingress pay-web",
+  "./smoke-test.sh"
+ ],
+ "inc-optional-config|t0": [
+  "kubectl logs deploy/pay-fee",
+  "kubectl exec deploy/pay-fee -- env | grep FEE",
+  "kubectl exec deploy/pay-fee -- printenv FEE_PCT",
+  "kubectl get events --field-selector type=Warning",
+  "kubectl get cm fee-config",
+  "kubectl create configmap fee-config --from-literal=FEE_PCT=1.8",
+  "kubectl logs deploy/pay-fee",
+  "kubectl rollout restart deploy/pay-fee",
+  "kubectl rollout status deploy/pay-fee",
+  "kubectl logs deploy/pay-fee",
+  "kubectl exec client -- curl -s \"http://pay-fee/quote?amount=100000\"",
+  "kubectl exec client -- curl -s \"http://pay-fee/quote?amount=5000000\"",
+  "kubectl delete cm fee-config",
+  "kubectl set env deploy/pay-fee FEE_MAX_PAISE=50000",
+  {
+   "edit": "pay-fee.yaml",
+   "change": [
+    [
+     "            name: fee-config\n            optional: true\n",
+     "            name: fee-cfg-v2\n"
+    ]
+   ]
+  },
+  "kubectl apply -f pay-fee.yaml",
+  "kubectl get pods",
+  "kubectl rollout status deploy/pay-fee --timeout=20s",
+  "kubectl get events --field-selector type=Warning",
+  "kubectl logs deploy/pay-fee",
+  "kubectl get rs",
+  {
+   "edit": "pay-fee.yaml",
+   "change": [
+    [
+     "            name: fee-cfg-v2\n",
+     "            name: fee-config-v2\n"
+    ]
+   ]
+  },
+  "kubectl apply -f pay-fee.yaml",
+  "kubectl rollout status deploy/pay-fee --timeout=60s",
+  "kubectl get pods",
+  "kubectl exec client -- curl -s \"http://pay-fee/quote?amount=5000000\""
+ ]
+}

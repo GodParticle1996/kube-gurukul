@@ -3,8 +3,8 @@
 **Simulator mein seekha, ab asli cluster par karo.** Har lab ek *toota hua* production scenario hai:
 tum diagnose karte ho, fix karte ho, aur `./verify.sh` batata hai ki sach mein theek hua — ❌ par **hint** milta hai, jawab nahi.
 
-> ✅ **Saare 67 labs** ek asli 3-node **kind** cluster par chala ke test kiye gaye hain — broken state, beech ke fixes,
-> solution, aur `verify.sh` (fix se pehle ❌, baad mein ✅). Labs 20–23 (🚨 Prod Incidents) ka test: **2026-12-03**, labs 24–31: **2026-12-04**, labs 32–35: **2026-12-05**, labs 36–39: **2026-12-06**, labs 40–47: **2026-12-07 aur 08**, labs 48–51: **2026-12-08 aur 09**, labs 52–55: **2026-12-09**, labs 56–59 aur 60–63: **2026-12-09**, labs 64–67: **2026-12-12** (har doosra sahi fix aur lubhaane wale galat fix bhi). Labs 01–19 ka aakhri poora test: **2026-11-24** — kind v0.33.0,
+> ✅ **Saare 71 labs** ek asli 3-node **kind** cluster par chala ke test kiye gaye hain — broken state, beech ke fixes,
+> solution, aur `verify.sh` (fix se pehle ❌, baad mein ✅). Labs 20–23 (🚨 Prod Incidents) ka test: **2026-12-03**, labs 24–31: **2026-12-04**, labs 32–35: **2026-12-05**, labs 36–39: **2026-12-06**, labs 40–47: **2026-12-07 aur 08**, labs 48–51: **2026-12-08 aur 09**, labs 52–55: **2026-12-09**, labs 56–59 aur 60–63: **2026-12-09**, labs 64–67 aur 68–71: **2026-12-12** (har doosra sahi fix aur lubhaane wale galat fix bhi). Labs 01–19 ka aakhri poora test: **2026-11-24** — kind v0.33.0,
 > Kubernetes v1.37.0, kubectl v1.37.2, Helm v4.3.2, Docker 29.1.3. (Lab 01–15 pehle Kubernetes v1.32 par bhi chale the.)
 
 
@@ -109,6 +109,10 @@ kubectl label node minikube-m03 gurukul/zone=zone-b disktype=ssd
 | 65 | [Ek dash ne darwaaza khol diya](65-netpol-and-or/) | NetworkPolicy ka AND vs OR (YAML `-`) | Policy hatao, ya do selectors ek hi item mein? |
 | 66 | [Purana version hatao, CI laal](66-crd-stored-versions/) | CRD `storedVersions` + StorageVersionMigration | storedVersions patch karo, ya pehle data migrate? (baad mein `./cleanup.sh`) |
 | 67 | [WARN kahan gaya?](67-logs-rotated/) | Kubelet log rotation + node ki purani log files | `kubectl logs` par bharosa, ya node ki `.gz` files? |
+| 68 | [Backup se ledger gayab](68-vct-immutable/) | StatefulSet `volumeClaimTemplates` immutable | StatefulSet delete, ya `--cascade=orphan` + PVC label? |
+| 69 | [Har teesri call gayab](69-svc-imposter/) | Service selector: galat label wala Pod Endpoints mein | Service selector badlo, Pod relabel, ya backfill ko apna label? |
+| 70 | [Refund ka raasta kabhi bana hi nahi](70-ingress-api/) | Hati hui API (`extensions/v1beta1`) + Ingress v1 fields | Sirf apiVersion badlo, live edit, ya file poori v1 mein? |
+| 71 | [Naya fee plan chupchaap gayab](71-optional-configmap/) | `envFrom` optional ConfigMap gayab, koi error nahi | Purane naam se ConfigMap, `set env`, ya sahi naam + optional hatao? |
 
 **Suggested order:** 01 → 02 → 03 → 04 → 05 (troubleshooting ki neev) · phir jo production mein chahiye.
 Lab 16–19 app ke **🛠️ Day-2 Ops** aur **🛡️ Security** tracks ke saath chalte hain — pehle woh level khelo, phir lab.

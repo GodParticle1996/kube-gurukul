@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab68
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ledger
+  namespace: lab68
+spec:
+  clusterIP: None
+  selector:
+    app: ledger
+  ports:
+  - name: db
+    port: 5432

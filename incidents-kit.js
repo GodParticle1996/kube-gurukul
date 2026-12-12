@@ -501,7 +501,13 @@
     function install(s, doc, verb = 'configured', viaApply = false) {
       const fileDoc = viaApply ? KG.cloneCluster(doc) : null;
       if (viaApply && !s.cluster.deleted) keepLiveEnv(doc, s.cluster.manifest, s.cluster.lastApplied || original);
-      let error = validateDoc(doc, original) || spec.precheck?.(s, doc) || '';
+      // manageDeletion: object delete hua toh naya selector chalega; dobara bana toh live selector se milao (kind batch 13).
+      let ref = original;
+      if (spec.manageDeletion && doc?.spec?.selector !== undefined && original?.spec?.selector !== undefined)
+        ref = { ...original, spec: { ...original.spec, selector: s.cluster.deleted ? doc.spec.selector : (s.cluster.manifest?.spec?.selector ?? original.spec.selector) } };
+      // preValidate (batch 13, Ingress): string = asli error; true = mission ne khud jaanch liya (validateDoc workload ke liye bana hai).
+      const pre = spec.preValidate?.(s, doc, viaApply);
+      let error = (typeof pre === 'string' && pre) || (pre === true ? '' : validateDoc(doc, ref)) || spec.precheck?.(s, doc) || '';
       if (error.startsWith('\u0001')) error = decodeError(error, s, doc, viaApply, spec.file, s.cluster.manifest);
       if (error) return bad(error);
       // detectUnchanged (opt-in): wahi file dobara apply → asli kubectl "unchanged" bolta hai, cluster kuch nahi badalta.
@@ -735,7 +741,7 @@
           : `curl: (28) Failed to connect to ${t.name} port ${t.port} after 134707 ms: Could not connect to server`;
         return fail(28, (Number.isFinite(limit) && limit > 0 ? '' : '(simulator: ~2 min 15 s intezaar ke baad)\n') + msg, write);
       }
-      if (!r.code) return fail(7, `curl: (7) Failed to connect to ${t.name} port ${t.port} after 2 ms: Could not connect to server`, write);
+      if (!r.code) return fail(7, `curl: (7) Failed to connect to ${t.name} port ${t.port} after ${r.ms ?? 2} ms: Could not connect to server`, write);
       if (r.code === 302 && (flags.includes('L') || args.includes('--location')) && r.headers?.startsWith('Location:')) {
         const host = new URL(r.headers.slice(9).trim()).hostname;
         return fail(6, `curl: (6) Could not resolve host: ${host}`,write);
@@ -1027,8 +1033,15 @@
       `    ClaimName:\t${v.persistentVolumeClaim.claimName}`, `    ReadOnly:\t${v.persistentVolumeClaim.readOnly ? 'true' : 'false'}`];
     return [];
   }
-  const envLines = (c, ns = 'payments') => c.env?.length ? ['    Environment:', ...c.env.map(e => `      ${e.name}:\t${e.valueFrom?.fieldRef
+  const envOnly = (c, ns = 'payments') => c.env?.length ? ['    Environment:', ...c.env.map(e => `      ${e.name}:\t${e.valueFrom?.fieldRef
     ? (ns != null && e.valueFrom.fieldRef.fieldPath === 'metadata.namespace' ? ns : '') + ' (v1:' + e.valueFrom.fieldRef.fieldPath + ')' : e.value ?? ''}`)] : ['    Environment:\t<none>'];
+  /* envFrom (kind v1.37, batch 13 out-o): "Environment Variables from:" ke neeche "NAME\tConfigMap  Optional: true".
+     Yeh lines aur "Environment:\t<none>" ek hi tab-block mein align hoti hain (asli: "fee-config-v2  ConfigMap ..." / "Environment:     <none>"). */
+  const envLines = (c, ns = 'payments') => {
+    const from = (c.envFrom || []).map(f => { const r = f.configMapRef || f.secretRef || {};
+      return `      ${r.name}\t${f.configMapRef ? 'ConfigMap' : 'Secret'}${f.prefix ? ` with prefix '${f.prefix}'` : ''}  Optional: ${r.optional === true}`; });
+    return from.length ? ['    Environment Variables from:', ...from, ...envOnly(c, ns)] : envOnly(c, ns);
+  };
   const labelLines = (title, labels) => { const k = Object.keys(labels || {}).sort(); return k.length ? k.map((x, i) => `${i ? '' : title}\t${x}=${labels[x]}`) : [`${title}\t<none>`]; };
   /* describeDeploy(doc, opts) → asli v1.37 `kubectl describe deployment` (format 2026-12-04 kind capture se).
      opts: { status: {updated,total,available,unavailable}, revision, newRS, oldRS, conditions: [[type,status,reason]], events } */

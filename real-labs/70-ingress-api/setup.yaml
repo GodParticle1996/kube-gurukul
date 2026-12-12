@@ -1,0 +1,78 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab70
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pay-web
+  namespace: lab70
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pay-web
+  template:
+    metadata:
+      labels:
+        app: pay-web
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: web
+        image: busybox:1.36
+        command: [sh, -c, 'mkdir -p /w && echo pay-web > /w/index.html && httpd -f -p 8080 -h /w']
+        ports:
+        - name: http
+          containerPort: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pay-web
+  namespace: lab70
+spec:
+  selector:
+    app: pay-web
+  ports:
+  - name: http
+    port: 80
+    targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pay-refunds
+  namespace: lab70
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pay-refunds
+  template:
+    metadata:
+      labels:
+        app: pay-refunds
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: web
+        image: busybox:1.36
+        command: [sh, -c, 'mkdir -p /w && echo pay-refunds > /w/index.html && httpd -f -p 8080 -h /w']
+        ports:
+        - name: http
+          containerPort: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pay-refunds
+  namespace: lab70
+spec:
+  selector:
+    app: pay-refunds
+  ports:
+  - name: http
+    port: 80
+    targetPort: http

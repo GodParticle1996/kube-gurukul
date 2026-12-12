@@ -22,9 +22,9 @@ else bad "last-applied mein abhi bhi replicas hai." "kubectl apply view-last-app
 next=$(kubectl apply -f pay-api.yaml --dry-run=server -o jsonpath='{.spec.replicas}' 2>/dev/null)
 ge "${next:-0}" 6 && ok "Drill: agla kubectl apply -f pay-api.yaml Pods ${next} rakhega (6 se kam nahi)." \
   || bad "Drill: agla kubectl apply -f pay-api.yaml Pods ${next:-?} kar dega." "Apply se pehle kubectl diff -f pay-api.yaml chalao. replicas ki line dikhe toh ruko."
-# v3 ke deploy mein v2 wala ReplicaSet 6 se neeche gira?
+# v3 ke deploy mein v2 wala ReplicaSet 6 se neeche gira? (normal rollout: 6→5, kyunki maxUnavailable 25% = 1 Pod. Isliye sirf 4 ya kam ginte hain.)
 v2rs=$(k get rs -l app=pay-api -o jsonpath='{range .items[*]}{.metadata.name}|{.spec.template.spec.containers[0].env[0].value}{"\n"}{end}' | awk -F'|' '$2=="v2"{print $1}')
-dips=$(k get events --field-selector reason=ScalingReplicaSet -o jsonpath='{range .items[*]}{.message}{"\n"}{end}' | grep -E "Scaled down replica set ${v2rs:-none} from 6 to [1-5]$" || true)
+dips=$(k get events --field-selector reason=ScalingReplicaSet -o jsonpath='{range .items[*]}{.message}{"\n"}{end}' | grep -E "Scaled down replica set ${v2rs:-none} from 6 to [1-4]$" || true)
 [[ -z "$dips" ]] && ok "v3 ke deploy mein Pods 6 se neeche nahi gire." \
   || bad "v3 ke deploy mein Pods gire: ${dips}" "Seedha replicas hata kar apply kiya? kubectl ki yaad mein replicas tha, toh default 1 laga. ./setup.sh se lab dobara shuru karo; is baar apply se pehle set-last-applied aur diff."
 summary

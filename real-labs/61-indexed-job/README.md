@@ -68,6 +68,7 @@ Kyun chalta hai: `backoffLimitPerIndex` = har shard ka apna budget. Shard 1 fail
 Galat raaste (verify ❌):
 - `backoffLimit` badhao (jaise 20): shard 1 baar-baar fail hota rahega. Budget khatam hote hi chalte shards phir band.
 - `maxFailedIndexes: 0`: pehli failure par hi poori Job ruk jaati hai. Kind par: `0/10`.
+- Sirf `backoffLimitPerIndex` (FailIndex ke bina): 9 banks ban jaate hain, par shard 1 ki kharab file (exit 42) phir bhi retry hoti hai. Goal kehta hai: exit 42 par retry nahi.
 - bank-1 ki file khud theek karna: aaj chal jaayega, par woh bank ka data hai. Agli baar koi aur bank format badlega, aur phir sab ruk jaayega.
 
 </details>

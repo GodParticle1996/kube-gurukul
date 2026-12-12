@@ -68,7 +68,7 @@
 
 This section is the current state. Everything below the next heading is older history.
 
-- **Content:** 11 tracks / 80 levels / 56 terminal missions / 19 real labs / 23 decision trees (142 practice scenarios;
+- **Content:** 12 tracks / 124 levels / 118 terminal missions / 63 real labs / 23 decision trees (142 practice scenarios;
   8 new trees for the production tracks live in `data-decisions-prod.js`). Four new "production" tracks
   (`day2`, `observe`, `secure`, `eksnet`; 22 levels) share one company story, ChaiPay — see `EXTENDING.md` §17.5.
 - **Engine UX:** terminal help (current task, Tab completion, did-you-mean, free command palette, paid next-command),

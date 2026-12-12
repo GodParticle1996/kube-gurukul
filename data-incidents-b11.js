@@ -105,7 +105,7 @@ spec:
     return { uid, gid, nonRoot, groups, mode, fileGid, state, items: !!vol.items };
   }
   const fsAudit = a => a.nonRoot === true && a.uid === 10001 && a.gid === 10001;
-  const fsGood = a => a.state === 'ok' && fsAudit(a) && !(a.mode & 0o004) && a.fileGid !== 0;
+  const fsGood = a => a.state === 'ok' && fsAudit(a) && !(a.mode & 0o004) && !(a.mode & 0o031) && a.fileGid !== 0;
   const fsPerm = m => (m & 0o400 ? 'r' : '-') + (m & 0o200 ? 'w' : '-') + (m & 0o100 ? 'x' : '-') + (m & 0o040 ? 'r' : '-') + (m & 0o020 ? 'w' : '-') + (m & 0o010 ? 'x' : '-') + (m & 0o004 ? 'r' : '-') + (m & 0o002 ? 'w' : '-') + (m & 0o001 ? 'x' : '-');
   const FS_IPS = ['10.244.2.253', '10.244.1.240', '10.244.1.244', '10.244.2.4', '10.244.1.9', '10.244.2.8'];
   const fsPod = (rs, i, state, age) => {
@@ -155,6 +155,7 @@ spec:
     if (!fsAudit(a)) return '\nTip: signer chal gaya, par audit ki shart toot gayi (runAsNonRoot true, runAsUser 10001, runAsGroup 10001). Audit wapas fail hoga.';
     if (a.mode & 0o004) return `\nTip: chal gaya, par key ab ${fsPerm(a.mode)} hai: container ka har user use padh sakta hai. Private key ke liye yeh audit mein phir pakda jaayega.`;
     if (a.fileGid === 0) return '\nTip: chal gaya, par sirf isliye ki process root group (gid 0) mein hai. Key ka group root hi hai.';
+    if (a.mode & 0o031) return `\nTip: chal gaya, par key ab ${fsPerm(a.mode)} hai: group ko likhne ya chalane ki chhoot bhi mil gayi. defaultMode octal mein likho, aage 0 ke saath (0440). Bina 0 ke 440 = decimal = 0670.`;
     return '';
   };
   const FS_TRACE = ['signer: /etc/tls/tls.key padh raha hoon', 'Traceback (most recent call last):', '  File "/app/signer.py", line 3, in <module>',
@@ -232,7 +233,7 @@ spec:
         const out = (!m[1] && c.pods.length > 1 ? `Found ${c.pods.length} pods, using pod/${p.name}\n` : '') + tailOf(fsLog(p), m);
         fsSeen(s, out); return out;
       }),
-      remote('(?:(?:pod/)?(signer-[a-z0-9]{9,10}-[a-z0-9]{5})|deploy(?:ment)?/signer)', '(id|whoami|ls(?: -[ln]+)? /etc/tls(?:/\\.\\.data)?/?|cat /etc/tls/tls\\.key(?: \\| head -1)?)', (s, m) => {
+      remote('(?:(?:pod/)?(signer-[a-z0-9]{9,10}-[a-z0-9]{5})|deploy(?:ment)?/signer)', '(id|whoami|ls(?: -[lnahA]+)? /etc/tls(?:/\\.\\.data)?(?:/tls\\.(?:key|crt))?/?|stat .*|cat /etc/tls(?:/\\.\\.data)?/tls\\.key(?: \\| head -1)?)', (s, m) => {
         const c = s.cluster, name = m[0].match(/signer-[a-z0-9]{9,10}-[a-z0-9]{5}/)?.[0], p = name ? c.pods.find(x => x.name === name) : c.pods.find(x => x.rs === c.live && x.state === 'ok') || c.pods[0];
         if (!p) return notFound('pods', name);
         if (p.state !== 'ok') return bad('error: unable to upgrade connection: container not found ("signer")');
@@ -240,9 +241,12 @@ spec:
         if (/^id/.test(cmd)) return `uid=${a.uid}${a.uid === 0 ? '(root)' : ''} gid=${a.gid}${a.gid === 0 ? '(root)' : ''} groups=${a.groups.map(g => g + (g === 0 ? '(root)' : '')).join(',')}`;
         if (/^whoami/.test(cmd)) return a.uid === 0 ? 'root' : bad(`whoami: unknown uid ${a.uid}\ncommand terminated with exit code 1`);
         if (/^cat/.test(cmd)) return '-----BEGIN PRIVATE KEY-----' + (/head/.test(cmd) ? '' : '\nMC4CAQAwBQYDK2VwBCIEIDEMOKEYDEMOKEYDEMOKEYDEMOKEYDEMOKEYDEMO\n-----END PRIVATE KEY-----');
-        const f = cmd.match(/ls(?: -([ln]+))? (\S+)/);
-        if (!/l/.test(f[1] || '')) return 'tls.crt\ntls.key';
-        const out = fsLs(c, p, f[1], f[2]);
+        if (/^stat/.test(cmd)) return '(simulator) stat ka output yahan scripted nahi. Wahi jaankari (owner, group, mode): kubectl exec deploy/signer -- ls -ln /etc/tls/..data/';
+        const f = cmd.match(/ls(?: -([lnahA]+))? (\S+)/), one = f[2].match(/tls\.(?:key|crt)$/)?.[0];
+        if (!/l/.test(f[1] || '')) return one || 'tls.crt\ntls.key';
+        let out = fsLs(c, p, f[1], one && !/\.\.data/.test(f[2]) ? '/etc/tls' : f[2]);
+        if (one) out = out.split('\n').filter(l => l.endsWith(' ' + one) || l.includes(' ' + one + ' ->')).join('\n');
+        if (/[aA]/.test(f[1]) && !one) out = '(simulator) -a wali chhupi lines (., .., ..data) yahan nahi dikhayi jaati.\n' + out;
         if (fsOK(c) && /\.\.data/.test(f[2])) record(s, 'done', out);
         return out;
       }),
@@ -262,7 +266,7 @@ spec:
       rule('patch (?:pods?|po)[ /](signer-[\\w-]+) .+', (s, m) => s.cluster.pods.some(p => p.name === m[1])
         ? bad(`The Pod "${m[1]}" is invalid: spec: Forbidden: pod updates may not change fields other than \`spec.containers[*].image\`,\`spec.initContainers[*].image\`,\`spec.activeDeadlineSeconds\`,\`spec.tolerations\` (only additions to existing tolerations),\`spec.terminationGracePeriodSeconds\` (allow it to be set to 1 if it was previously negative)`)
         : notFound('pods', m[1])),
-      rule('delete (?:pods?|po)[ /](signer-[\\w-]+)', () => ({ unscripted: 'kubectl delete pod (is mission mein; naya Pod wahi spec lega aur phir crash hoga)' })),
+      rule('delete (?:pods?|po)[ /](signer-[\\w-]+)', () => '(simulator) Is mission mein Pod delete scripted nahi. Asli cluster mein ReplicaSet wahi spec se naya Pod banata, aur woh bhi waise hi crash hota.'),
     ],
     goal: 'signer ke dono Pods crash ho rahe hain, aur har payment fail hai. signer ko wapas chalao. Audit ki teen settings (runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001) mat hatao. Key file doosre users ke liye khuli na ho (0444 nahi). Fix ke baad saboot: Pod ke andar key file ka mode aur group dikhao. File signer.yaml hai.',
     tasks: [seen('Pods crash kyun ho rahe hain? Pod ke logs padho.', 'perm'),
@@ -379,12 +383,15 @@ spec:
     if (k === 'pi' && pi > 1) for (let r = 2; r <= pi; r++) pods.push({ index: 1, name: 'settle-1-' + podSuffix('ixr' + n + r).slice(0, 5), st: 'E', age: 74 - (r - 1) * 18 });
     if (k === 'mf0' && ixAction(d, 42).action === 'FailIndex') pods = pods.slice(0, 1);
     pods.forEach((p, i) => { p.ip = '10.244.' + (i % 2 ? 2 : 1) + '.' + (60 + i * 3); p.node = i % 2 ? 'gurukul-worker2' : 'gurukul-worker'; });
-    Object.assign(c, { kind: k, out: o, uid, pods, first, lastKind: k });
+    // c.all: Job ke saare Pods (counters aur events isi se). Pod delete sirf c.pods se hatata hai — asli Job ke status.failed nahi ghatte.
+    Object.assign(c, { kind: k, out: o, uid, pods, all: pods.slice(), first, lastKind: k });
   }
   const ixStatus = c => c.out.running ? 'Running' : 'Failed';
-  const ixCounts = c => ({ ok: c.pods.filter(p => p.st === 'C').length, bad: c.pods.filter(p => p.st === 'E').length + c.out.killed.length, run: c.pods.filter(p => p.st === 'R').length });
-  const ixGood = d => d.spec.completionMode === 'Indexed' && (d.spec.backoffLimitPerIndex ?? 0) >= 1 && d.spec.maxFailedIndexes !== 0 && ['Count', 'FailIndex'].includes(ixAction(d, 42).action) && ixAction(d, 1).action === 'Count';
-  const ixOK = c => !c.deleted && !c.first && ['pi', 'pifi'].includes(c.kind) && ixGood(c.manifest);
+  const ixAll = c => c.all || c.pods;
+  const ixCounts = c => ({ ok: ixAll(c).filter(p => p.st === 'C').length, bad: ixAll(c).filter(p => p.st === 'E').length + c.out.killed.length, run: c.pods.filter(p => p.st === 'R').length });
+  const ixGood = d => d.spec.completionMode === 'Indexed' && (d.spec.backoffLimitPerIndex ?? 0) >= 1 && d.spec.maxFailedIndexes !== 0 && ixAction(d, 42).action === 'FailIndex' && ixAction(d, 1).action === 'Count';
+  // review b10/b11: goal kehta hai exit 42 par retry na ho — isliye jeet sirf FailIndex ke saath ('pifi').
+  const ixOK = c => !c.deleted && !c.first && c.kind === 'pifi' && ixGood(c.manifest);
   const ixMsg = c => ({ BackoffLimitExceeded: 'Job has reached the specified backoff limit', FailedIndexes: 'Job has failed indexes', MaxFailedIndexesExceeded: 'Job has exceeded the specified maximal number of failed indexes',
     PodFailurePolicy: `Container export for pod payments/${c.pods[0]?.name} failed with exit code 42 matching FailJob rule at index ${ixAction(c.manifest, 42).index}` })[c.out.reason];
   const ixTip = c => {
@@ -395,6 +402,7 @@ spec:
     if (c.kind === 'big') return '\nTip: Job ab bhi shard 1 ko baar-baar chala rahi hai. Exit 42 = galat data, retry bekaar. Job tab khatam hogi jab shard 1 ki saari retries khatam hongi.';
     if (c.kind === 'mf0') return '\nTip: maxFailedIndexes 0 = ek bhi shard fail toh poori Job band. Yahi toh nahi chahiye tha.';
     if (c.kind === 'failjob') return '\nTip: FailJob poori Job rok deta hai. Yahan sirf us bank ka shard rukna chahiye (FailIndex).';
+    if (c.kind === 'pi') return '\nTip: 9 banks ki file ban gayi. Par shard 1 ki kharab file (exit 42) ko Job ne phir bhi retry kiya — bekaar kaam. podFailurePolicy mein exit 42 par FailIndex lagao.';
     if (pi === 0 || ixAction(d, 1).action !== 'Count') return '\nTip: shard 1 akela ruka, theek. Par bank timeout (exit 1) par bhi ab retry nahi hoga. backoffLimitPerIndex kam se kam 1 rakho.';
     return '';
   };
@@ -411,7 +419,7 @@ spec:
       podReplacementPolicy: c.manifest.spec.podFailurePolicy ? 'Failed' : 'TerminatingOrFailed', selector: { matchLabels: { 'batch.kubernetes.io/controller-uid': c.uid } }, suspend: false,
       template: { metadata: { labels: ixLabels(c) }, spec: podSpec(c.manifest) } }, status: ixJobStatus(c) });
   function ixEvents(c) {
-    const creates = [...c.pods.map(p => [p.age, p.name]), ...c.out.killed.map(([sfx, made]) => [made, 'settle-' + sfx])].sort((a, b) => b[0] - a[0] || (a[1] < b[1] ? -1 : 1));
+    const creates = [...ixAll(c).map(p => [p.age, p.name]), ...c.out.killed.map(([sfx, made]) => [made, 'settle-' + sfx])].sort((a, b) => b[0] - a[0] || (a[1] < b[1] ? -1 : 1));
     const ev = creates.slice(0, 9).map(([age, name]) => ['Normal', 'SuccessfulCreate', ixAge(age), 'job-controller', 'Created pod: ' + name]);
     const rest = creates.slice(9);
     if (rest.length) ev.push(['Normal', 'SuccessfulCreate', ixAge(rest[rest.length - 1][0]) + (rest.length > 1 ? ` (x${rest.length} over ${ixAge(rest[0][0])})` : ''), 'job-controller', '(combined from similar events): Created pod: ' + rest[rest.length - 1][1]]);
@@ -536,7 +544,8 @@ ${describeTable([['Type', 'Reason', 'Age', 'From', 'Message'], ['----', '------'
         : `(simulator) backoffLimit ${d.spec.backoffLimit} kind par record nahi kiya. 2, 3, 4, 6 ya 20+ try karo. Ya socho: ek shard ki galti baaki shards ko kyun roke?`;
       return '';
     },
-    onInstall: s => { const c = s.cluster; if (c.creating) ixRun(c, c.manifest, false); else c.patched = true; c.creating = false; },
+    onInstall: s => { const c = s.cluster; c.justRan = !!c.creating; if (c.creating) ixRun(c, c.manifest, false); else c.patched = true; c.creating = false; },
+    afterInstall: s => s.cluster.justRan ? `\n(simulator) Job ko chalne diya: ab jo dikhega woh ~${ixAge(s.cluster.out.dur)} baad ka haal hai.` : '',
     reads: [ixJobs, ixPods,
       rule('logs (?:-l |--selector[ =])[\'"]?job-name=settle(?:,batch\\.kubernetes\\.io/job-completion-index=(\\d))?[\'"]?((?: --tail[ =]\\d+)*)', (s, m) => {
         const c = s.cluster, list = c.pods.filter(p => m[1] == null || p.index === Number(m[1]));
@@ -909,7 +918,9 @@ spec:
   const ET_LB = { name: 'bank-lb', side: true, owner: null, labels: { run: 'bank-lb' }, ready: '1/1', status: 'Running', restarts: 0, age: '9h', ip: '172.18.0.2', node: 'gurukul-control-plane',
     spec: { hostNetwork: true, nodeName: 'gurukul-control-plane', tolerations: [{ operator: 'Exists' }], containers: [{ name: 'lb', image: 'curlimages/curl:8.11.1', command: ['sh', '-c', '/lb/loop.sh'] }] } };
   function etRules(spec) {
-    const aa = spec.affinity?.podAntiAffinity, ok = t => t?.topologyKey === 'kubernetes.io/hostname' && t?.labelSelector?.matchLabels?.app === 'pay-gw';
+    // review b10/b11: matchExpressions (app In [pay-gw]) bhi utna hi sahi hai jitna matchLabels.
+    const aa = spec.affinity?.podAntiAffinity, ok = t => t?.topologyKey === 'kubernetes.io/hostname' && KG.incidentKit.selectorMatches(t?.labelSelector, { app: 'pay-gw' })
+      && !KG.incidentKit.selectorMatches(t?.labelSelector, { app: 'pay-gw-x' });
     const keys = t => (t?.matchLabelKeys || []).includes('pod-template-hash');
     const hardAA = (aa?.requiredDuringSchedulingIgnoredDuringExecution || []).filter(ok);
     const soft = (aa?.preferredDuringSchedulingIgnoredDuringExecution || []).some(x => ok(x.podAffinityTerm));
@@ -1094,7 +1105,7 @@ spec:
         c.liveKey = prev.key; c.liveSpec = prev.spec; c.live = prev.rs; c.deadlock = null; c.rev++;
         etRoll(c, prev.rs);
         changed(s);
-        return "Warning: resource deployments/pay-gw was previously managed with 'kubectl apply'. Rolling back will not update the kubectl.kubernetes.io/last-applied-configuration annotation, which may cause unexpected behavior on future 'kubectl apply' operations. Consider using 'kubectl apply' to apply the previous configuration.\ndeployment.apps/pay-gw rolled back";
+        return KG.incidentKit.undoWarn('deployments', 'pay-gw') + '\ndeployment.apps/pay-gw rolled back';
       }),
       rule('delete (?:pods?|po)[ /](pay-gw-[\\w-]+)', (s, m) => {
         const c = s.cluster, p = etApi(c).find(x => x.name === m[1]);
@@ -1114,7 +1125,7 @@ spec:
       edit(etFile, '    spec:\n      containers:\n', '    spec:\n      affinity:\n        podAntiAffinity:\n          requiredDuringSchedulingIgnoredDuringExecution:\n          - labelSelector:\n              matchLabels:\n                app: pay-gw\n            matchLabelKeys:\n            - pod-template-hash\n            topologyKey: kubernetes.io/hostname\n      containers:\n'),
       'kubectl apply -f pay-gw.yaml', 'kubectl rollout status deploy/pay-gw', 'kubectl get pods -o wide', 'kubectl logs bank-lb --tail=4'],
     why: ['Har doosri request (172.18.0.4 = worker2) TIMEOUT. worker (172.18.0.3) par 200.',
-      'Dono pay-gw Pods worker par. worker2 par ek bhi nahi: kal raat ke maintenance mein worker2 cordon tha, Pods worker par chale gaye, aur wahi reh gaye.',
+      'Dono pay-gw Pods worker par. worker2 par ek bhi nahi: kal raat ke maintenance mein worker2 cordon tha (cordon = us node par naye Pods nahi aate). Usi waqt pay-gw deploy hua, toh dono naye Pods worker par hi bane, aur wahi reh gaye.',
       'External Traffic Policy: Local. Local = node sirf apne Pods ko bhejta hai. worker2 par Pod nahi, toh kube-proxy packet gira deta hai (DROP).',
       'Jo request pahunchi, usme client=172.18.0.2 (bank ka IP), ok. Local isi ke liye hai.',
       'File mein Pods ki jagah ka koi rule nahi. Scheduler jahan jagah dekhe, wahan rakhta hai.',
@@ -1125,7 +1136,7 @@ spec:
       'Ab dono IPs par 200. Bank ka IP bhi wahi (Local), fraud check theek.'],
     hints: ['bank-lb ke logs mein kaunsa IP TIMEOUT de raha hai? get pods -o wide mein us node par pay-gw hai? Phir describe svc: External Traffic Policy kya hai?',
       'Local mein har node ko apna Pod chahiye. Template mein required podAntiAffinity (topologyKey kubernetes.io/hostname) lagao. matchLabelKeys: [pod-template-hash] mat bhoolna, warna rollout atak jaayega.'],
-    cause: 'pay-gw Service externalTrafficPolicy Local hai: bank ka IP bachta hai, par har node sirf apne Pods ko traffic bhejta hai. Kal raat worker2 ka maintenance hua: worker2 cordon tha, Pods worker par chale gaye. Uncordon ke baad bhi Pods wahi rahe, kyunki koi rule nahi tha. Bank ka LB dono workers ko round-robin bhejta hai, aur worker2 par aayi har request kube-proxy ne gira di (no local endpoints). Isliye aadhi payments timeout.',
+    cause: 'pay-gw Service externalTrafficPolicy Local hai: bank ka IP bachta hai, par har node sirf apne Pods ko traffic bhejta hai. Kal raat worker2 ka maintenance hua: worker2 cordon tha (naye Pods wahan nahi jaate), aur usi waqt pay-gw deploy hua: dono Pods worker par bane. Uncordon ke baad bhi Pods wahi rahe, kyunki koi rule nahi tha. Bank ka LB dono workers ko round-robin bhejta hai, aur worker2 par aayi har request kube-proxy ne gira di (no local endpoints). Isliye aadhi payments timeout.',
     successText: 'Ab har worker par ek pay-gw hai, aur rule ke saath: agla drain bhi dono Pods ek node par nahi rakhega. Bank ka IP bhi bacha.<br>Agli baar: externalTrafficPolicy Local ka matlab hai "har node ko apna Pod chahiye". Saath mein anti-affinity ya topology spread rakho, aur matchLabelKeys pod-template-hash, taaki rollout na atke. LB ho toh uska health check bhi (healthCheckNodePort).',
   });
 
@@ -1137,21 +1148,21 @@ spec:
       objectives: ['Logs se pakdo ki dikkat file permission ki hai, code ki nahi.', 'Audit ki settings rakhte hue signer ko key padhne do, bina key ko sabke liye khole.'],
       success: ['Main bata sakta hoon ki root se non-root jaane par Secret padhna kyun toot-ta hai.', 'Main fsGroup se volume ki files ka group theek kar sakta hoon.'],
       first: [
-        question('Logs mein <code>PermissionError: /etc/tls/tls.key</code>. Secret aur code kal se nahi badle. Sabse pehle kya shak?', ['Secret mein key galat hai', 'Process ka user badla, file ka owner wahi root hai', 'Volume mount ka path galat hai'], 1,
+        question('Logs mein <code>PermissionError: /etc/tls/tls.key</code>. Secret aur code kal se nahi badle. Sabse pehle kya shak?', ['Secret ki key kharab hai, isliye padhte hi error aata hai', 'Process ka user badla, file ka owner abhi bhi root', 'Volume mount ka path galat hai, file wahan hai hi nahi'], 1,
           ['Key galat hoti toh file khulti, phir parse mein error aata. Yahan file khul hi nahi rahi.', 'Haan. Pehle signer root tha. Ab uid 10001 hai, aur 0400 file sirf owner (root) padh sakta hai.', 'Path galat hota toh "No such file" aata, Permission denied nahi.']),
-        question('<code>defaultMode: 0400</code> aur file ka owner root. uid 10001 wala process kya kar sakta hai?', ['Padh sakta hai, kyunki uska Pod hai', 'Kuch nahi: na owner, na group, aur "others" ko koi haq nahi', 'Sirf tab padh sakta hai jab file readOnly mount ho'], 1,
+        question('<code>defaultMode: 0400</code> aur file ka owner root. uid 10001 wala process kya kar sakta hai?', ['Padh sakta hai, kyunki file usi ke Pod mein mount hai', 'Kuch nahi: na owner, na group, aur others ko 0', 'Sirf tab padh sakta hai jab volume readOnly mount ho'], 1,
           ['Pod ka hona kaafi nahi. Linux sirf user, group aur mode dekhta hai.', 'Haan. 0400 = owner read. Group aur others ke liye 0.', 'readOnly sirf likhne ko rokta hai. Padhne ka haq mode se aata hai.'])],
       transfer: [
-        question('Kisi ne <code>defaultMode: 0444</code> kar diya. Signer chal gaya. Kya dikkat?', ['Koi dikkat nahi', 'Private key ab container ka har user padh sakta hai', 'Signer chalega, par restart hone par 0444 wapas 0400 ban jaayega'], 1,
+        question('Kisi ne <code>defaultMode: 0444</code> kar diya. Signer chal gaya. Kya dikkat?', ['Koi dikkat nahi, kyunki key Pod ke andar hi hai', 'Private key ab container ka har user padh sakta hai', 'Restart par 0444 apne aap wapas 0400 ban jaayega'], 1,
           ['Kaam toh hua, par audit chahta tha ki key kam se kam log padhein.', 'Haan. 0444 = sab padhein. fsGroup se sirf group 10001 padhta hai.', 'defaultMode file mein likha hai, restart se nahi badalta.']),
-        question('<code>defaultMode: 400</code> likha (aage 0 nahi). Kya hoga?', ['Wahi 0400', 'Decimal 400 = octal 0620: owner ka read+write, group ka write. Signer phir bhi fail', 'API ise reject kar degi'], 1,
+        question('<code>defaultMode: 400</code> likha (aage 0 nahi). Kya hoga?', ['Wahi 0400, kyunki YAML aage ka 0 khud samajh leta hai', 'Decimal 400 = octal 0620; group ko read nahi, signer fail', 'API ise reject kar degi, kyunki mode hamesha 0 se shuru hota hai'], 1,
           ['YAML mein aage 0 ho toh octal. Bina 0 ke decimal.', 'Haan (kind par dekha: -rw--w----). Group ko read nahi mila.', 'API maan leti hai: 400 toh 0 se 511 ke beech hai.'])],
       interview: [
-        question('runAsGroup 10001 aur <code>defaultMode: 0440</code>, bina fsGroup. Signer chalega?', ['Haan, group read hai', 'Nahi: file ka group ab bhi root (0) hai, 10001 nahi', 'Haan, par sirf pehli baar'], 1,
+        question('runAsGroup 10001 aur <code>defaultMode: 0440</code>, bina fsGroup. Signer chalega?', ['Haan, 0440 mein group read hai, toh 10001 padh lega', 'Nahi: file ka group ab bhi root (0) hai, 10001 nahi', 'Haan, par sirf pehli baar; restart ke baad fail hoga'], 1,
           ['Group read toh hai, par kis group ko? File ka group 0 hai.', 'Haan (kind par dekha). File ka group sirf fsGroup se badalta hai.', 'Permission har baar ek jaisi hoti hai.']),
-        question('fsGroup aur supplementalGroups mein kya fark?', ['Dono same', 'fsGroup volume ki files ka group badalta hai; supplementalGroups sirf process ko group deta hai', 'supplementalGroups sirf init containers ke liye hai'], 1,
+        question('fsGroup aur supplementalGroups mein kya fark?', ['Dono same hain: dono process ko group dete hain aur files ka group badalte hain', 'fsGroup files ka group badalta hai; supplementalGroups sirf process ka', 'supplementalGroups sirf init containers par lagta hai, baaki par nahi'], 1,
           ['supplementalGroups: [10001] se kind par signer fail hua.', 'Haan. Files ka group root hi raha, toh supplementalGroups se kuch nahi mila.', 'Dono saare containers par lagte hain.']),
-        question('Badi volume (lakhs files) par fsGroup se Pod start slow. Kya karoge?', ['fsGroup hata do', 'fsGroupChangePolicy: OnRootMismatch, taaki har start par saari files na badlein', 'Volume ko readOnly kar do, toh kubelet group nahi badlega'], 1,
+        question('Badi volume (lakhs files) par fsGroup se Pod start slow. Kya karoge?', ['fsGroup hata do, start tez ho jaayega', 'fsGroupChangePolicy: OnRootMismatch lagao', 'Volume ko readOnly kar do, toh kubelet group nahi badlega'], 1,
           ['Hataya toh permission ki dikkat wapas.', 'Haan. Kubelet sirf tab badalta hai jab root folder ka group/mode match na kare.', 'readOnly se kubelet ka kaam nahi rukta. Speed ke liye policy chahiye.'])],
       cards: [['Root se non-root, Secret nahi khulta?', 'Secret ki files root ki hain. defaultMode 0400 = sirf owner.'],
         ['Fix kya?', 'Pod securityContext mein fsGroup. Files ka group wahi, aur group ko read.'],
@@ -1165,21 +1176,21 @@ spec:
       objectives: ['Events se pakdo ki ek shard ki galti ne chalte shards ko kaise roka.', 'Har shard ko apna budget do, aur galat data par us shard ko turant roko.'],
       success: ['Main bata sakta hoon ki backoffLimit poori Job ka budget kyun hai.', 'Main backoffLimitPerIndex aur FailIndex se ek kharab shard ko baaki se alag kar sakta hoon.'],
       first: [
-        question('describe job ke Events: <code>Deleted pod: settle-3-...</code> aur <code>settle-4-...</code>. Unhe kisne roka?', ['Node par memory khatam hui', 'Job ne: budget khatam hote hi chalte Pods bhi band', 'Kisi ne kubectl delete pod chalaya'], 1,
+        question('describe job ke Events: <code>Deleted pod: settle-3-...</code> aur <code>settle-4-...</code>. Unhe kisne roka?', ['Node par memory khatam hui, kubelet ne Pods nikaale', 'Job ne: budget khatam hote hi chalte Pods bhi band', 'Kisi ne raat mein kubectl delete pod chalaya'], 1,
           ['Memory ki dikkat hoti toh Pod OOMKilled hota, Job ka event nahi.', 'Haan. backoffLimit poore Job ka hai. Shard 1 ki galtiyon ne budget khatam kiya, aur Job ne baaki ko bhi rok diya.', 'Event ka From: job-controller. Kisi insaan ne nahi.']),
-        question('backoffLimit 2 se 10 kar dein?', ['Haan, ab sab ban jaayega', 'Shard 1 phir bhi fail hoga, bas der se; aur har retry bekaar', 'Nahi chalega: backoffLimit ki had 6 hai'], 1,
+        question('backoffLimit 2 se 10 kar dein?', ['Haan, 10 retries mein shard 1 bhi ban jaayega', 'Shard 1 phir bhi fail hoga, bas thodi der se', 'Nahi chalega: backoffLimit ki sabse badi had 6 hai'], 1,
           ['Kharab file retry se theek nahi hoti. Budget bas der se khatam hoga.', 'Haan (kind par dekha: 50 par Job retry karti rahi). Shard 1 ka galat data har baar wahi.', 'Had 6 nahi hai. 6 sirf default hai.'])],
       transfer: [
-        question('<code>FailJob</code> on exit 42 lagaya. Kya hoga?', ['Sirf shard 1 rukega', 'Pehli galti par poori Job Failed, 0/10', 'Shard 1 retry nahi hoga, par Job chalti rahegi'], 1,
+        question('<code>FailJob</code> on exit 42 lagaya. Kya hoga?', ['Sirf shard 1 rukega, baaki 9 banks chalte rahenge', 'Pehli galti par hi poori Job Failed, 0/10 banks', 'Shard 1 retry nahi hoga, par Job chalti rahegi'], 1,
           ['FailJob = poori Job. Ek shard ke liye FailIndex hai.', 'Haan (kind par dekha). Ek bank ki galti, 10 banks ruke: wahi purani dikkat, aur jaldi.', 'Woh FailIndex hai. FailJob poori Job rokta hai.']),
-        question('<code>maxFailedIndexes: 0</code> kyun galat hai?', ['Field hi galat hai', 'Ek bhi shard fail toh poori Job band: 0/10', 'Isse retries band ho jaati hain'], 1,
+        question('<code>maxFailedIndexes: 0</code> kyun galat hai?', ['Yeh field Job mein hota hi nahi, API mana karegi', 'Ek bhi shard fail toh poori Job band: 0/10', 'Isse shards ki retries band ho jaati hain'], 1,
           ['Field sahi hai, value galat.', 'Haan (kind par dekha). 3 rakho: kuch banks fail ho sakte hain, zyada hon toh shayad hamari galti hai.', 'Retries backoffLimitPerIndex se. maxFailedIndexes kitne shards fail ho sakte hain.'])],
       interview: [
-        question('Purani Job par <code>backoffLimitPerIndex</code> patch kiya. Kya hoga?', ['Job turant phir chalegi', 'API mana karegi: field is immutable', 'Patch ho jaayega, par agli baar se lagega'], 1,
+        question('Purani Job par <code>backoffLimitPerIndex</code> patch kiya. Kya hoga?', ['Job turant naye budget ke saath phir chalegi', 'API mana karegi: field is immutable', 'Patch ho jaayega, par agli baar se lagega'], 1,
           ['Failed Job dobara nahi chalti.', 'Haan. Nayi Job banao (delete, phir create). CronJob ho toh template mein likho.', 'Agli baar jaisa kuch nahi: Job ek hi baar chalti hai.']),
-        question('Shard ko kaise pata ki woh kaunsa bank hai?', ['Pod ke naam se, khud parse karke', 'Env JOB_COMPLETION_INDEX (label se aata hai)', 'Har shard ka alag ConfigMap'], 1,
+        question('Shard ko kaise pata ki woh kaunsa bank hai?', ['Pod ke naam se: script naam parse karke index nikaalti hai', 'Env variable JOB_COMPLETION_INDEX se, jo label se aata hai', 'Har shard ka alag ConfigMap, jisme bank ka naam likha hai'], 1,
           ['Naam mein index hai, par Kubernetes env deta hai.', 'Haan. Label batch.kubernetes.io/job-completion-index se. describe pod mein dikhta hai.', 'Ek hi ConfigMap, aur index se file chuni jaati hai.']),
-        question('Nayi Job ka status <code>Failed 9/10</code>. Kya yeh success hai?', ['Nahi, Failed matlab sab bekaar', 'Haan: 9 banks gaye, sirf bank-1 fail, aur alert sirf uske liye', 'Nahi, Job ko Complete hona chahiye'], 1,
+        question('Nayi Job ka status <code>Failed 9/10</code>. Kya yeh success hai?', ['Nahi: Failed matlab saari files bekaar, dobara chalao', 'Haan: 9 banks gaye, alert sirf bank-1 ke liye', 'Nahi: Job ko Complete hona chahiye, tabhi success'], 1,
           ['9 banks ki file ban gayi. Job Failed isliye hai ki ek index fail hua.', 'Haan. status.failedIndexes = "1" batata hai kaunsa bank. Alert usi bank ki team ko.', 'bank-1 ki file kharab hai: woh Complete ho hi nahi sakti.'])],
       cards: [['Ek shard ki galti, sab ruke?', 'backoffLimit poori Job ka budget hai. Khatam hua toh chalte Pods bhi band.'],
         ['Fix kya?', 'Indexed Job + backoffLimitPerIndex. Galat data par FailIndex.'],
@@ -1193,21 +1204,21 @@ spec:
       objectives: ['top, describe aur cpu.stat se pakdo ki Pod apni CPU limit par atka hai.', 'Pod ko restart kiye bina CPU badhao, aur samjho Deployment kyun nahi badla.'],
       success: ['Main CPU throttling ko top aur cpu.stat se pakad sakta hoon.', 'Main chalte Pod ka CPU resize subresource se badal sakta hoon, bina restart.'],
       first: [
-        question('<code>kubectl top</code>: rate-cache 201m. describe: limit 200m. Iska matlab?', ['Pod ko itna hi chahiye, sab theek', 'Pod had par atka hai: use zyada chahiye, par Linux rok raha hai', 'top galat dikha raha hai'], 1,
+        question('<code>kubectl top</code>: rate-cache 201m. describe: limit 200m. Iska matlab?', ['Pod ko itna hi chahiye, sab theek chal raha hai', 'Pod had par atka hai: Linux use rok raha hai', 'top galat dikha raha hai: had ke upar kaise gaya?'], 1,
           ['Use par had ke barabar aana hi shak ki baat hai. Kam chahiye hota toh had se neeche rehta.', 'Haan. cpu.stat mein nr_throttled 369/414: 10 mein 9 baar roka gaya.', 'top sahi hai. Had ke upar ja hi nahi sakta.']),
-        question('File mein limit badha kar <code>kubectl apply</code> kyun nahi?', ['Apply se kuch nahi hoga', 'Template badla toh naya Pod; Recreate mein purana pehle band, phir 20 minute warm-up', 'Apply se dono Pods saath chalenge'], 1,
+        question('File mein limit badha kar <code>kubectl apply</code> kyun nahi?', ['Apply se kuch nahi hoga, limit sirf patch se badalti hai', 'Naya Pod banega; Recreate mein 20 minute warm-up', 'Apply se purana aur naya Pod saath chalenge, licence takrayega'], 1,
           ['Template badla toh rollout hota hai.', 'Haan (kind par dekha: checkout "0 rate calls (errors=14)"). Sale ke beech 20 minute ka outage.', 'Recreate mein dono saath nahi. Aur licence bhi ek hi connection deta hai.'])],
       transfer: [
-        question('Resize ke baad Deployment ka template kya kehta hai?', ['1 CPU, resize ne template bhi badla', 'Ab bhi 200m: resize sirf us Pod ko badalta hai', 'Template se resources hat jaate hain'], 1,
+        question('Resize ke baad Deployment ka template kya kehta hai?', ['1 CPU: resize ne template bhi badal diya', 'Ab bhi 200m: resize sirf Pod badalta hai', 'Template se resources ki line hi hat jaati hai'], 1,
           ['Template wahi rehta hai (rollout history mein ek hi revision).', 'Haan. Agla rollout ya Pod ka dobara banna phir 200m laayega. File mein bhi likho, maintenance window mein apply.', 'Template ko koi nahi chhoota.']),
-        question('Resize mein requests aur limits dono 1 CPU, aur memory bhi barabar kar di. Kya hoga?', ['Ho jaayega', 'Error: QoS class nahi badal sakti (Burstable → Guaranteed)', 'Pod restart hoga, phir chalega'], 1,
+        question('Resize mein requests aur limits dono 1 CPU, aur memory bhi barabar kar di. Kya hoga?', ['Ho jaayega, Pod bina restart Guaranteed ban jaayega', 'API mana karegi: resize se QoS class nahi badal sakti', 'Pod restart hoga, phir naye resources ke saath chalega'], 1,
           ['kind par error aaya: "Pod QOS Class may not change as a result of resizing".', 'Haan. Resize QoS nahi badal sakta. Burstable hi rakho: request limit se kam.', 'Resize restart nahi karta. Yahan toh API hi mana karti hai.'])],
       interview: [
-        question('<code>kubectl patch pod</code> bina <code>--subresource resize</code>. Kya hoga?', ['Wahi kaam', 'Forbidden: Pod ka spec (resources) seedha nahi badalta', 'Pod restart hoke naye resources lega'], 1,
+        question('<code>kubectl patch pod</code> bina <code>--subresource resize</code>. Kya hoga?', ['Wahi kaam hoga, resize subresource bas ek shortcut hai', 'Forbidden: Pod ke resources seedha nahi badal sakte', 'Pod restart hoke naye resources ke saath chalega'], 1,
           ['Pod spec mein sirf image, tolerations jaisi kuch cheezein badalti hain.', 'Haan. Resources ke liye alag subresource hai: pods/resize.', 'Pod restart nahi hota. API hi mana karti hai.']),
-        question('Memory limit kam karni ho toh?', ['Hamesha bina restart', 'Kar sakte ho, par container ka use nayi had se upar ho toh dikkat; resizePolicy dekho', 'Memory resize ho hi nahi sakta'], 1,
+        question('Memory limit kam karni ho toh?', ['Hamesha bina restart, CPU jaisa hi aasaan', 'Ho sakta hai, par sambhal kar: resizePolicy dekho', 'Memory ka resize ho hi nahi sakta, sirf CPU ka hota hai'], 1,
           ['Memory kam karna CPU jaisa aasaan nahi.', 'Haan. Kuch apps ko memory badlne par restart chahiye (resizePolicy: RestartContainer).', 'Ho sakta hai: memory badhana aasaan, kam karna sambhal kar.']),
-        question('Throttling ka ilaaj sirf limit badhana hai?', ['Haan, hamesha', 'Aur raaste bhi: limit hatana (sirf request), ya code ka CPU kaam kam karna', 'Requests badhao, limit apne aap badhegi'], 1,
+        question('Throttling ka ilaaj sirf limit badhana hai?', ['Haan, hamesha: limit badhao, throttling band', 'Nahi: limit hatana ya CPU ka kaam kam karna bhi', 'Requests badhao, limit apne aap saath badh jaayegi'], 1,
           ['Limit badhana ek raasta hai, akela nahi.', 'Haan. Bahut teams CPU limit lagati hi nahi, sirf request. Par woh faisla shaanti mein lo, sale ke beech nahi.', 'Request aur limit alag hain. Throttling limit se aati hai.'])],
       cards: [['Pod CPU limit par atka?', 'top ≈ limit, cpu.stat mein nr_throttled zyada: throttling.'],
         ['Restart mehenga ho toh?', 'kubectl patch pod --subresource resize: bina restart CPU badlo.'],
@@ -1221,21 +1232,21 @@ spec:
       objectives: ['bank-lb ke logs, get pods -o wide aur describe svc se pakdo ki ek node par Pod hi nahi.', 'Local rakhte hue Pods ko har worker par baanto, bina rollout atkaye.'],
       success: ['Main bata sakta hoon ki externalTrafficPolicy Local mein khaali node par traffic kyun girta hai.', 'Main anti-affinity aur matchLabelKeys se Pods ko nodes par baant sakta hoon.'],
       first: [
-        question('Timeout sirf 172.18.0.4 (worker2) par. Pods dono worker par. Pehli wajah?', ['Bank ka LB kharab hai', 'Local: worker2 ka apna Pod nahi, toh woh packet gira deta hai', 'worker2 ka network toota hai'], 1,
+        question('Timeout sirf 172.18.0.4 (worker2) par. Pods dono worker par. Pehli wajah?', ['Bank ka LB kharab hai, ek IP par bhej hi nahi raha', 'Local: worker2 par apna Pod nahi, packet drop', 'worker2 ka network toota hai, packet pahunchta hi nahi'], 1,
           ['LB toh dono IPs par bhej raha hai. Ek IP par jawab nahi aata.', 'Haan (kind par iptables mein: "has no local endpoints" → DROP).', 'Network toota hota toh kubectl bhi worker2 ke Pods tak na pahunchta. Pehle Pods ki jagah dekho.']),
-        question('<code>externalTrafficPolicy: Cluster</code> kar dein?', ['Haan, sab theek', 'Timeout band, par pay-gw ko bank ka IP nahi dikhega: fraud check fail', 'Kuch nahi badlega'], 1,
+        question('<code>externalTrafficPolicy: Cluster</code> kar dein?', ['Haan, timeout band aur baaki sab bhi theek', 'Timeout band, par bank ka IP nahi dikhega', 'Kuch nahi badlega, Local aur Cluster ek jaise hain'], 1,
           ['Ek dikkat ke badle doosri.', 'Haan (kind par dekha: client=10.244.1.1, "FRAUD-CHECK FAIL"). Cluster mein node packet aage bhejte waqt IP badal deta hai.', 'Badlega: har node kisi bhi Pod ko bhejega.'])],
       transfer: [
-        question('Ek Pod delete kiya, naya worker2 par aa gaya. Kaam ho gaya?', ['Haan', 'Aaj ke liye; par koi rule nahi, agle drain ke baad phir dono ek node par', 'Nahi, naya Pod bhi worker par hi jaayega'], 1,
+        question('Ek Pod delete kiya, naya worker2 par aa gaya. Kaam ho gaya?', ['Haan, ab dono workers par Pod hai, kaam khatam', 'Sirf aaj: koi rule nahi, agla drain phir wahi', 'Nahi, naya Pod bhi worker par hi jaayega'], 1,
           ['Kismat se chala.', 'Haan. Scheduler ne is baar baat diya. Rule ke bina agle maintenance mein wahi hoga.', 'kind par naya Pod worker2 par gaya (wahan jagah zyada thi).']),
-        question('Required anti-affinity lagaya, matchLabelKeys nahi. Rollout?', ['Theek chalega', 'Atak jaayega: naya Pod purane Pods se bhi door bhaagta hai, ek Pending', 'API reject kar degi'], 1,
+        question('Required anti-affinity lagaya, matchLabelKeys nahi. Rollout?', ['Theek chalega, kyunki rule sirf naye Pods par lagta hai', 'Atak jaayega: naya Pod purane se bhi door bhaagta hai', 'API reject kar degi: matchLabelKeys zaroori hai'], 1,
           ['kind par: "2 node(s) didn\'t match pod anti-affinity rules", rollout timeout.', 'Haan. Purane Pods tab tak nahi hatte jab tak naye Ready na hon (maxUnavailable 0). matchLabelKeys pod-template-hash se rule sirf ek version par.', 'API maan leti hai. Dikkat scheduling mein aati hai.'])],
       interview: [
-        question('Rollout atak gaya. matchLabelKeys jod kar phir apply kiya. Kya hoga?', ['Turant chal jaayega', 'Phir bhi atka: purana Pod (purane rule ke saath) worker2 par baitha hai', 'Saare Pods restart'], 1,
+        question('Rollout atak gaya. matchLabelKeys jod kar phir apply kiya. Kya hoga?', ['Turant chal jaayega, naya rule purana rule hata deta hai', 'Phir bhi atka: purana Pod worker2 par baitha hai', 'Saare Pods ek saath restart honge'], 1,
           ['kind par dekha: naya Pod phir Pending.', 'Haan. Anti-affinity dono taraf lagti hai. Pehle rollout undo, phir sahi rule.', 'Sirf naya ReplicaSet banta hai.']),
-        question('preferred anti-affinity kaafi hai?', ['Haan', 'Nahi: "koshish" hai; kind par rollout ke beech dono Pods ek node par aa gaye', 'Haan, agar weight 100 ho'], 1,
+        question('preferred anti-affinity kaafi hai?', ['Haan, scheduler hamesha apni koshish poori karta hai', 'Nahi: woh sirf koshish hai, rollout mein toot sakti hai', 'Haan, agar weight 100 ho toh woh required jaisa hai'], 1,
           ['Preferred toot sakta hai.', 'Haan. Local wale Service ke liye har node par Pod zaroori hai: required ya DoNotSchedule.', 'Weight 100 bhi sirf preference hai.']),
-        question('Cloud LoadBalancer ke saath Local mein kya bachata hai?', ['Kuch nahi', 'healthCheckNodePort: LB khaali node ko khud hata deta hai', 'Cloud LB ke saath Local kaam hi nahi karta'], 1,
+        question('Cloud LoadBalancer ke saath Local mein kya bachata hai?', ['Kuch nahi, Local ka koi fayda cloud mein nahi', 'healthCheckNodePort: LB khaali node hata deta hai', 'Cloud LB ke saath Local chalta hi nahi, Cluster zaroori hai'], 1,
           ['Cloud LB ke paas ek health check hota hai.', 'Haan. Yahan bank ka LB health check nahi karta, isliye har node par Pod rakhna aur zaroori.', 'Kaam karta hai. Bahut log isi liye Local lagate hain.'])],
       cards: [['Local + aadhe timeout?', 'Kisi node par Pod nahi. Woh node packet gira deta hai.'],
         ['Fix kya?', 'Required anti-affinity (ya DoNotSchedule spread) + matchLabelKeys pod-template-hash.'],

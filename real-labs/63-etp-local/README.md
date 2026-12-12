@@ -3,7 +3,7 @@
 Subah 6 baje NovaBank ka call: "aapka gateway har doosri payment par 2 second mein timeout de raha hai." Kal raat ek worker ka maintenance hua tha. pay-gw ke dono Pods Ready hain, Service bhi theek dikhti hai. Phir aadhi payments kahan ja rahi hain?
 
 **Raasta**  
-Bank ka load balancer dono workers ke NodePort (30480) par baari-baari bhejta hai, aur health check nahi karta. Service `externalTrafficPolicy: Local` hai: node sirf **apne** Pods ko bhejta hai, taaki bank ka asli IP bache (fraud check ke liye). Maintenance ke waqt ek worker cordon tha, toh dono Pods doosre worker par chale gaye, aur wahi reh gaye. Jis worker par Pod nahi, woh bank ki request gira deta hai → timeout.
+Bank ka load balancer dono workers ke NodePort (30480) par baari-baari bhejta hai, aur health check nahi karta. Service `externalTrafficPolicy: Local` hai: node sirf **apne** Pods ko bhejta hai, taaki bank ka asli IP bache (fraud check ke liye). Maintenance ke waqt ek worker cordon tha (cordon = us node par naye Pods nahi aate; chalte Pods nahi hilte). Usi waqt pay-gw deploy hua, toh dono Pods doosre worker par bane, aur wahi reh gaye. Jis worker par Pod nahi, woh bank ki request gira deta hai → timeout.
 
 ## Setup
 

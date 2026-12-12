@@ -26,6 +26,7 @@
 /* Cluster ka deep clone — DATA copy hota hai (replay fresh rahe) par
    FUNCTIONS (onSync/render/onInstall/check…) reference se pass hote hain.
    JSON.parse(JSON.stringify()) yeh functions chup-chaap gira deta tha. */
+KG.GZ = '\u0002gzip\u0002';
 KG.cloneCluster = function cloneCluster(o) {
   if (Array.isArray(o)) return o.map(KG.cloneCluster);
   if (o && typeof o === 'object') {
@@ -56,6 +57,10 @@ KG.renderers.terminal = function renderTerminal(stage, arena, onDone) {
      ko bypass karke seedha screen par aate hain — bilkul asli shell jaisa.
      (print() se PEHLE declare — warna pehla print hi TDZ error deta) */
   let sink = null, sawErr = false;
+  /* GZ marker: mission .gz file ka data aise lautata hai (KG.GZ + text). Sirf "| zcat" ise padhne layak banata hai;
+     bina zcat ke asli terminal par binary kachra aata — yahan saaf note. */
+  const GZ = KG.GZ;
+  const gzNote = '(simulator) Yeh .gz (compressed) file hai — asli terminal par yahan binary kachra aata. Padhne ke liye aakhir mein | zcat lagao.';
 
   /* ---------- UI ---------- */
   const goalBox = el('div', 'term-goal');
@@ -297,6 +302,7 @@ KG.renderers.terminal = function renderTerminal(stage, arena, onDone) {
   function print(kind, text) {
     if (kind === 'err') sawErr = true;
     if (sink && (kind === 'ok' || kind === 'sys')) { sink.push(String(text)); return; }
+    if (typeof text === 'string' && text.startsWith(GZ)) { kind = 'sys'; text = gzNote; }
     const div = el('div', 't-' + kind);
     div.textContent = text;
     out.appendChild(div);
@@ -322,6 +328,13 @@ KG.renderers.terminal = function renderTerminal(stage, arena, onDone) {
     const t = filt.match(/"[^"]*"|'[^']*'|\S+/g) || [];
     const name = t[0];
     const unq = s => s.replace(/^(["'])(.*)\1$/, '$2');
+    if (['zcat', 'gunzip', 'gzip'].includes(name)) {
+      // zcat · gunzip -c · gzip -dc — sirf GZ marker wala data khulta hai
+      if (name === 'gzip' && !t.slice(1).some(x => /^-\w*d/.test(x))) return { err: 'gzip: compressed data not written to a terminal. Use -f to force compression.' };
+      if (!text.startsWith(GZ)) return { err: 'gzip: stdin: not in gzip format' };
+      return { text: text.slice(GZ.length) };
+    }
+    if (text.startsWith(GZ)) return { text: '', note: '(simulator) Yeh compressed (.gz) data hai: ' + name + ' ko seedha kuch samajh nahi aata. Pehle | zcat lagao.' };
     const lines = text.split('\n');
     if (name === 'grep' || name === 'egrep') {
       let inv = false, ci = false, cnt = false, num = false, A = 0, B = 0, pat = null;
@@ -363,7 +376,7 @@ KG.renderers.terminal = function renderTerminal(stage, arena, onDone) {
     if (name === 'sort') return { text: lines.slice().sort().join('\n') };
     if (name === 'uniq') return { text: lines.filter((l, i) => l !== lines[i - 1]).join('\n') };
     if (['less', 'more', 'cat', 'tee'].includes(name)) return { text };
-    return { err: `bash: '${name}' is mission ke pipe mein supported nahi — grep · head · tail · wc · sort chalte hain` };
+    return { err: `bash: '${name}' is mission ke pipe mein supported nahi — grep · head · tail · wc · sort · zcat chalte hain` };
   }
   function giveHint() {
     // hintsFor(sim) → { key, list }: abhi ke hisse (jaise on-call ka incident) ke hints, har key ki apni ginti
@@ -434,13 +447,19 @@ KG.renderers.terminal = function renderTerminal(stage, arena, onDone) {
   }
   /* command asli hai par is mission mein is roop mein scripted nahi → saaf batao ki kya chalega */
   function notScripted(norm, what) {
+    // 'kubectl x (wajah)' → command ka naam error mein, wajah alag (simulator) line mein (review b10/b11: garbled text)
+    const split = String(what).match(/^(.*?) \((.*)\)$/s);
+    if (split) what = split[1];
+    const why = split ? split[2] : '';
     const same = solFlat.filter(c => shapeOf(c) === shapeOf(norm) && c !== norm);
     if (same.length) {
       print('err', `Simulator '${what}' ko is roop mein nahi samajh paaya. Yeh simulator ki seema hai — tumhara idea sahi disha mein hai.`);
+      if (why) print('sys', '(simulator) ' + why);
       tip(`Is mission mein yeh roop chalta hai:  ${same[0]}`);
       return;
     }
     print('err', `Is mission mein '${what}' ka yeh roop scripted nahi hai.`);
+    if (why) print('sys', '(simulator) ' + why);
     if (shapes.length) tip(`Is mission mein kaam aane wale commands: ${shapes.map(x => x.trim()).join('  ·  ')}`);
   }
 
@@ -653,7 +672,8 @@ KG.renderers.terminal = function renderTerminal(stage, arena, onDone) {
     const cust = Object.keys(sim.cluster.custom || {});
     const near = closest(word, Object.keys(RES_ALIAS).concat(cust));
     const here = Object.keys(KIND_WORD).filter(k => list(k).length).map(k => KIND_WORD[k]).concat(cust);
-    tip((near ? `Kya tumhara matlab "${near}" tha? ` : '') + (here.length ? `Is cluster mein yeh kinds hain: ${here.join(', ')}` : ''));
+    const t = (near ? `Kya tumhara matlab "${near}" tha? ` : '') + (here.length ? `Is cluster mein yeh kinds hain: ${here.join(', ')}` : '');
+    if (t) tip(t);
   }
   function describePod(p) {
     if (p.describe) return p.describe;
@@ -953,7 +973,7 @@ KG.renderers.terminal = function renderTerminal(stage, arena, onDone) {
           text = pl.length ? podTable(wide, pl, labelCols) : `No resources found in ${NSNAME} namespace.`;
         } else if (kind === 'events') {
           const evs = list('events');
-          text = evs.length ? evs.join('\n') : 'No events found.';
+          text = evs.length ? evs.join('\n') : `No resources found in ${NSNAME} namespace.`;
         } else {
           const t = genericTable(kind, names.length ? pick(list(kind)) : null, { wide, labelCols });
           // kind: namespace wali cheez khaali → "No resources found in X namespace."; cluster-wide (nodes, pv…) → "No resources found"

@@ -254,6 +254,18 @@
   "kubectl delete job settle",
   "kubectl apply -f settle.yaml",
   "kubectl get pods -l batch.kubernetes.io/job-completion-index=1",
+  "kubectl get job settle",
+  {
+   "edit": "settle.yaml",
+   "change": [
+    [
+     "  maxFailedIndexes: 3\n",
+     "  maxFailedIndexes: 3\n  podFailurePolicy:\n    rules:\n    - action: FailIndex\n      onExitCodes:\n        operator: In\n        values: [42]\n"
+    ]
+   ]
+  },
+  "kubectl delete job settle",
+  "kubectl apply -f settle.yaml",
   "kubectl get job settle"
  ],
  "inc-inplace-resize|t0": [

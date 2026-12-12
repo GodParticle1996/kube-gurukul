@@ -30,5 +30,5 @@ elif eq "$done_ix" "0,2-9" && eq "$fail_ix" "1"; then ok "9 banks ki files bani 
 else bad "Shards ka nateeja sahi nahi (completed: ${done_ix:-koi nahi}, failed: ${fail_ix:-koi nahi})." "Chahiye: 0,2-9 poore aur sirf 1 fail. maxFailedIndexes bahut chhota (0) ho toh pehli failure par hi saari Job ruk jaati hai."; fi
 n1=$(k get pods -l job-name=settle,batch.kubernetes.io/job-completion-index=1 --no-headers 2>/dev/null | wc -l)
 if jp lab61 job/settle '{.spec.podFailurePolicy.rules[*].action}' | grep -q FailIndex; then ok "Exit 42 par shard turant band (FailIndex): shard 1 ke $n1 Pod(s)."
-else echo "  💡 (bonus) shard 1 ke $n1 Pods chale. Exit 42 = data kharab, dobara chalana bekaar. podFailurePolicy FailIndex se pehli baar mein hi ruk jaata."; fi
+else bad "Shard 1 ke $n1 Pods chale: exit 42 (kharab file) par bhi retry hua, jo bekaar hai." "podFailurePolicy mein rule: action FailIndex, onExitCodes In [42]. Phir Job delete karke dobara apply."; fi
 summary

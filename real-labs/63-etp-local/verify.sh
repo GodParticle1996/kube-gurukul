@@ -13,12 +13,19 @@ aa_topo=$(jp lab63 deploy/pay-gw '{.spec.template.spec.affinity.podAntiAffinity.
 aa_keys=$(jp lab63 deploy/pay-gw '{.spec.template.spec.affinity.podAntiAffinity.requiredDuringSchedulingIgnoredDuringExecution[*].matchLabelKeys}')
 sp_topo=$(jp lab63 deploy/pay-gw '{.spec.template.spec.topologySpreadConstraints[?(@.whenUnsatisfiable=="DoNotSchedule")].topologyKey}')
 sp_keys=$(jp lab63 deploy/pay-gw '{.spec.template.spec.topologySpreadConstraints[?(@.whenUnsatisfiable=="DoNotSchedule")].matchLabelKeys}')
+aa_sel=$(jp lab63 deploy/pay-gw '{.spec.template.spec.affinity.podAntiAffinity.requiredDuringSchedulingIgnoredDuringExecution[*].labelSelector}')
+sp_sel=$(jp lab63 deploy/pay-gw '{.spec.template.spec.topologySpreadConstraints[?(@.whenUnsatisfiable=="DoNotSchedule")].labelSelector}')
+# selector pay-gw Pods ko chhoota hai? (matchLabels app: pay-gw, ya matchExpressions app In [pay-gw])
+hits_gw() { contains "$1" '"pay-gw"' && ! contains "$1" '"NotIn"'; }
 pref=$(jp lab63 deploy/pay-gw '{.spec.template.spec.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution}')
 surge=$(jp lab63 deploy/pay-gw '{.spec.strategy.rollingUpdate.maxSurge}')
 rule=""; keys=""; good=""
 if contains "$aa_topo" "kubernetes.io/hostname"; then rule="required anti-affinity"; contains "$aa_keys" pod-template-hash && keys=1
 elif contains "$sp_topo" "kubernetes.io/hostname"; then rule="topology spread (DoNotSchedule)"; contains "$sp_keys" pod-template-hash && keys=1; fi
-if [[ -z "$rule" ]]; then
+if [[ "$rule" == "required anti-affinity" ]] && ! hits_gw "$aa_sel"; then sel_bad=1
+elif [[ "$rule" == topology* ]] && ! hits_gw "$sp_sel"; then sel_bad=1; else sel_bad=""; fi
+if [[ -n "$sel_bad" ]]; then bad "Rule ($rule) ka labelSelector pay-gw Pods ko nahi chhoota." "Selector mein app: pay-gw chahiye (matchLabels, ya matchExpressions key app, In, [pay-gw]). Galat selector = rule kisi aur Pod se door bhaagta hai; pay-gw ke Pods phir ek node par aa sakte hain."
+elif [[ -z "$rule" ]]; then
   if [[ -n "$pref" ]]; then bad "Sirf preferred anti-affinity hai." "Preferred = koshish. Rollout ya drain ke beech dono Pods phir ek node par aa sakte hain. required (ya DoNotSchedule spread) lagao."
   else bad "pay-gw par Pods baantne ka koi rule nahi." "Restart/delete se Pods aaj baat sakte hain, par agla maintenance phir dono ko ek node par rakh dega. podAntiAffinity required (topologyKey kubernetes.io/hostname)."; fi
 elif [[ -n "$keys" ]]; then good=1; ok "Rule: $rule + matchLabelKeys pod-template-hash."

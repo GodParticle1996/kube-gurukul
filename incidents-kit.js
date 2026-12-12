@@ -39,7 +39,27 @@
     `failed to exec in container: failed to start exec "${execId(name)}": OCI runtime exec failed: exec failed: ` +
     `unable to start container process: exec: "${name}": executable file not found in $PATH`);
   const NS = '(?: (?:-n|--namespace)[ =]payments)?';
-  const words = text => (text.match(/(?:[^\s'"]+|'[^']*'|"[^"]*")+/g) || []).map(t => t.replace(/'([^']*)'|"([^"]*)"/g, (_, a, b) => a ?? b));
+  // bash jaisa todna: '...' jaisa ka taisa; "..." ke andar \" \\ \$ \` escape; quotes ke bahar \x → x (review b10/b11: -p "{\"spec\":...}")
+  const words = text => {
+    const out = []; let cur = null, i = 0;
+    while (i < text.length) {
+      const ch = text[i];
+      if (/\s/.test(ch)) { if (cur !== null) out.push(cur); cur = null; i++; continue; }
+      cur = cur ?? '';
+      if (ch === "'") { const j = text.indexOf("'", i + 1); cur += j < 0 ? text.slice(i + 1) : text.slice(i + 1, j); i = j < 0 ? text.length : j + 1; continue; }
+      if (ch === '"') {
+        i++;
+        while (i < text.length && text[i] !== '"') {
+          if (text[i] === '\\' && /["\\$`]/.test(text[i + 1] || '')) { cur += text[i + 1]; i += 2; } else cur += text[i++];
+        }
+        i++; continue;
+      }
+      if (ch === '\\' && i + 1 < text.length) { cur += text[i + 1]; i += 2; continue; }
+      cur += ch; i++;
+    }
+    if (cur !== null) out.push(cur);
+    return out;
+  };
   const edit = (file, from, to) => ({ edit: file, change: [[from, to]] });
   const pod = (name, app, ip, node = 'gurukul-worker') => ({
     name, labels: { app }, ready: '1/1', status: 'Running', restarts: 0, age: '44s', ip, node,
@@ -389,10 +409,96 @@
   /* mission(spec): spec = { resource ('deployment.apps'…), file, source (YAML), goal, cluster, files?,
        reads: [rules], writes: install => [rules], tasks, hints, solution, why, cause, successText }
      install(s, doc, verb) validate karke s.cluster.manifest badalta hai aur fixedAt set karta hai. */
+
+  /* kubectl apply 3-way merge (sirf env ke liye, review b10/b11): live container ka jo env var na nayi file mein hai,
+     na pichhli apply wali file (last-applied) mein — woh `kubectl set env` se aaya tha. Asli apply use nahi chhedta. */
+  function keepLiveEnv(doc, live, last) {
+    const ctrs = d => podSpec(d || {})?.containers || [];
+    for (const c of ctrs(doc)) {
+      const lc = ctrs(live).find(x => x.name === c.name), pc = ctrs(last).find(x => x.name === c.name);
+      const extra = (lc?.env || []).filter(e => !(c.env || []).some(x => x.name === e.name) && !(pc?.env || []).some(x => x.name === e.name));
+      if (extra.length) c.env = [...(c.env || []), ...KG.cloneCluster(extra)];
+    }
+  }
+  // kubectl v1.37 (kind capture 2026-12-11): rollout undo ki warning — sab missions mein yahi ek text.
+  const undoWarn = (plural, name) => `Warning: resource ${plural}/${name} was previously managed with 'kubectl apply'. Rolling back will not update the kubectl.kubernetes.io/last-applied-configuration annotation, which may cause unexpected behavior on future 'kubectl apply' operations. Consider using 'kubectl apply' with your previous configuration file instead.`;
+  const CLUSTER_SCOPED = /^(?:nodes?|no|pv|persistentvolumes?|crds?|customresourcedefinitions?(?:\.apiextensions\.k8s\.io)?|sc|storageclass(?:es)?|ns|namespaces?|clusterroles?|clusterrolebindings?|priorityclass(?:es)?|ingressclass(?:es)?|storageversionmigrations?)$/;
+  const TYPE_KEY = { cm: 'configmaps', configmap: 'configmaps', configmaps: 'configmaps', secret: 'secrets', secrets: 'secrets', sa: 'serviceaccounts', serviceaccount: 'serviceaccounts',
+    serviceaccounts: 'serviceaccounts', cj: 'cronjobs', cronjob: 'cronjobs', cronjobs: 'cronjobs', job: 'jobs', jobs: 'jobs', ing: 'ingresses', ingress: 'ingresses', ingresses: 'ingresses',
+    netpol: 'networkpolicies', networkpolicy: 'networkpolicies', networkpolicies: 'networkpolicies', pvc: 'pvcs', pvcs: 'pvcs', persistentvolumeclaim: 'pvcs', persistentvolumeclaims: 'pvcs',
+    pv: 'pvs', pvs: 'pvs', persistentvolumes: 'pvs', role: 'roles', roles: 'roles', rolebinding: 'rolebindings', rolebindings: 'rolebindings', hpa: 'hpas', horizontalpodautoscalers: 'hpas',
+    pdb: 'pdbs', poddisruptionbudgets: 'pdbs', ep: 'endpoints', endpoints: 'endpoints', endpointslices: 'endpointslices', sts: 'statefulsets', statefulset: 'statefulsets', statefulsets: 'statefulsets',
+    ds: 'daemonsets', daemonset: 'daemonsets', daemonsets: 'daemonsets', rs: 'replicasets', replicaset: 'replicasets', replicasets: 'replicasets', deploy: 'deployments', deployment: 'deployments',
+    deployments: 'deployments', svc: 'services', service: 'services', services: 'services', sc: 'storageclasses', storageclass: 'storageclasses', storageclasses: 'storageclasses',
+    limitrange: 'limitranges', limitranges: 'limitranges', quota: 'resourcequotas', resourcequota: 'resourcequotas', resourcequotas: 'resourcequotas', ns: 'namespaces', namespace: 'namespaces',
+    namespaces: 'namespaces', all: 'all', crd: 'crds', crds: 'crds', customresourcedefinitions: 'crds', ingressclass: 'ingressclasses', ingressclasses: 'ingressclasses', leases: 'leases' };
+  /* Har mission ke aakhri rules (mission ke apne rules pehle chalte hain). Review b10/b11 ke baad:
+     - -n <doosra namespace> → saaf note (pehle payments ka data dikhta tha)
+     - logs -l <selector> → har milte Pod ka mission wala logs rule (kubectl: selector ke saath default --tail=10)
+     - version → kind v1.37 ka asli output
+     - jo object type mission mein bana hi nahi → saaf (simulator) note, jhootha "No resources found" nahi */
+  function fallbacks(responses) {
+    const nsOf = a => { for (let i = 0; i < a.length; i++) { const g = a[i].match(/^(?:-n|--namespace)(?:=(.+))?$/) || a[i].match(/^-n(\w[\w-]*)$/);
+      if (g) return g[1] ?? a[i + 1]; } return null; };
+    return [
+      { re: /^kubectl (.+)$/, out: (s, m) => {
+        if (!m.length) return '';
+        const a = words(m[1]), ns = nsOf(a);
+        if (!ns || ns === 'payments' || a.includes('-A') || a.includes('--all-namespaces')) return { pass: true };
+        if (['get', 'describe'].includes(a[0]) && CLUSTER_SCOPED.test((a[1] || '').split('/')[0])) return { pass: true };
+        return `(simulator) Is incident ka saara saamaan namespace payments mein hai. Namespace "${ns}" ko yeh simulator nahi dikhata. -n hata do (ya -n payments likho).`;
+      } },
+      rule('logs (.*(?:-l|--selector)[ =].*)', (s, m) => {
+        const a = words(m[1]); let sel = '', tail = 10, prev = false, prefix = false;
+        for (let i = 0; i < a.length; i++) {
+          const x = a[i];
+          if (x === '-l' || x === '--selector') sel = a[++i] || '';
+          else if (/^(?:-l|--selector)=/.test(x)) sel = x.split('=').slice(1).join('=');
+          else if (x === '--tail') tail = Number(a[++i]);
+          else if (/^--tail=/.test(x)) tail = Number(x.slice(7));
+          else if (x === '-p' || x === '--previous' || x === '--previous=true') prev = true;
+          else if (x === '--prefix' || x === '--prefix=true') prefix = true;
+          else if (x === '-f' || x === '--follow') return '(simulator) logs -f (follow) yahan nahi chalta. Bina -f chalao.';
+          else if (!/^-/.test(x) && !/^(?:-c|--container|--since|--max-log-requests)$/.test(a[i - 1] || '')) return bad('error: only one of a pod name or a selector (-l) can be given');
+        }
+        const want = sel.split(',').filter(Boolean).map(t => t.match(/^([^=!]+)(!=|==|=)(.*)$/));
+        if (!sel || want.some(t => !t)) return bad('error: selector chahiye, jaise -l app=web');
+        const pods = (s.cluster.pods || []).filter(p => want.every(([, k, op, v]) => (p.labels?.[k] === v) === (op !== '!=')));
+        if (!pods.length) return 'No resources found in payments namespace.';
+        const self = responses.length, out = [];
+        for (const p of pods) {
+          const cmd = `kubectl logs ${p.name}${prev ? ' --previous' : ''}`; let text = null;
+          for (const r of responses.slice(0, self)) {
+            const mm = cmd.match(r.re); if (!mm) continue;
+            const t = typeof r.out === 'function' ? r.out(s, mm) : r.out;
+            if (t && typeof t === 'object' && t.pass) continue;
+            text = t; break;
+          }
+          if (text == null || (typeof text === 'object' && text.unscripted)) return { unscripted: 'kubectl logs -l' };
+          if (typeof text === 'object' && text.err) return text;
+          let lines = String(text).split('\n').filter((l, i, arr) => !/^Found \d+ pods, using pod\//.test(l) && !(l === '' && i === arr.length - 1));
+          if (tail >= 0) lines = lines.slice(Math.max(0, lines.length - tail));
+          const ctr = podSpec(s.cluster.manifest || {})?.containers?.[0]?.name || 'main';
+          out.push(...lines.map(l => prefix ? `[pod/${p.name}/${ctr}] ${l}` : l));
+        }
+        return out.join('\n');
+      }),
+      rule('version((?: --client(?:=true)?| -o[ =]?(?:yaml|json))*)', (s, m) => /--client/.test(m[1]) ? 'Client Version: v1.37.2\nKustomize Version: v5.8.1'
+        : 'Client Version: v1.37.2\nKustomize Version: v5.8.1\nServer Version: v1.37.0'),
+      rule('(get|describe) ([\\w.-]+)(?:/\\S+)?(.*)', (s, m) => {
+        const type = m[2].split(',')[0].replace(/\.(?:apps|batch|networking\.k8s\.io|policy|v1|autoscaling)$/, ''), key = TYPE_KEY[type];
+        if (!key || ['pods', 'events', 'nodes'].includes(key)) return { pass: true };
+        if ((Array.isArray(s.cluster[key]) && s.cluster[key].length) || s.cluster.custom?.[type]) return { pass: true };
+        return `(simulator) Is mission mein "${type}" ka data nahi banaya gaya (asli cluster mein ho sakta hai). Is incident ke saboot pods, ${s.cluster.manifest?.kind ? s.cluster.manifest.kind.toLowerCase() + ', ' : ''}events, logs aur describe mein hain.`;
+      }),
+    ];
+  }
   function mission(spec) {
     const original = KG.yaml.parse(spec.source);
     const cluster = { ...spec.cluster, manifest: storedManifest(original), evidence: {}, fixedAt: null };
     function install(s, doc, verb = 'configured', viaApply = false) {
+      const fileDoc = viaApply ? KG.cloneCluster(doc) : null;
+      if (viaApply && !s.cluster.deleted) keepLiveEnv(doc, s.cluster.manifest, s.cluster.lastApplied || original);
       let error = validateDoc(doc, original) || spec.precheck?.(s, doc) || '';
       if (error.startsWith('\u0001')) error = decodeError(error, s, doc, viaApply, spec.file, s.cluster.manifest);
       if (error) return bad(error);
@@ -400,9 +506,11 @@
       const warning = verb === 'scaled' ? '' : spec.applyWarning?.(s, doc) || '';
       if (spec.manageDeletion && s.cluster.deleted) { s.cluster.deleted=false; verb='created'; }
       s.cluster.manifest = storedManifest(doc);
+      if (fileDoc) s.cluster.lastApplied = fileDoc;
       if (spec.onInstall) spec.onInstall(s, doc);
       changed(s);
-      return warning + `${spec.resource}/${original.metadata.name} ${verb}`;
+      // afterInstall: output ke baad ek (simulator) line, jaise "Job ko chalne diya" (review b10/b11: time-skip bina bataaye)
+      return warning + `${spec.resource}/${original.metadata.name} ${verb}` + (spec.afterInstall?.(s, doc) || '');
     }
     const files = { ...spec.files, [spec.file]: { editable: true, content: spec.source, desc: spec.fileDesc || 'ChaiPay ki release file',
       apply: (s, text, docs) => docs?.length === 1 ? install(s, docs[0], undefined, true) : bad('error: ek manifest chahiye') } };
@@ -415,6 +523,7 @@
       // strict mission: image mein shell/tools hain (python, busybox) — "tool nahi mila" bolna galat hoga.
       return spec.strict ? { unscripted: 'kubectl exec ' + words(m[2])[0] } : missingTool(words(m[2])[0]);
     })];
+    responses.push(...fallbacks(responses));
     // strict: payments ke get/describe/logs/top jo kisi maujood object ka naam lete hain, par script mein nahi → saaf note.
     if (spec.strict) responses.push({ re: /^kubectl (.+)$/, out: (s, m) => {
       const a = words(m?.[1] || ''); let ns = 'payments';
@@ -800,6 +909,12 @@
   const describeTable = (rows, firstPad = 2) => rows.map(r => '  ' + r.map((c, i) => i < r.length - 1
     ? String(c).padEnd(Math.max(...rows.map(x => String(x[i]).length)) + (i ? 2 : firstPad)) : c).join('')).join('\n');
   const STARTED = 'Fri, 04 Dec 2026 09:14:22 +0000';
+  /* Samay: mission ka "abhi" (cluster.now, warna NOW). Pod Start Time = abhi − AGE, container Started = +1s; node ka
+     CreationTimestamp = abhi − node AGE (review b10/b11: fixed 04 Dec wala time AGE se ulta padta tha). */
+  const NOW = Date.UTC(2026, 11, 9, 16, 22, 44);
+  const ageSec = a => { let t = 0; String(a || '').replace(/(\d+)([dhms])/g, (_, n, u) => { t += Number(n) * { d: 86400, h: 3600, m: 60, s: 1 }[u]; return ''; }); return t; };
+  const rfcTime = ms => new Date(ms).toUTCString().replace(/ GMT$/, ' +0000');
+  const timeAgo = (age, now, plus = 0) => rfcTime((typeof now === 'number' ? now : now ? Date.parse(now) : NOW) - ageSec(age) * 1000 + plus * 1000);
   const nodeIPs = { 'gurukul-control-plane': '172.18.0.2', 'gurukul-worker': '172.18.0.3', 'gurukul-worker2': '172.18.0.4' };
   function probeText(p) {
     const how = p.httpGet ? `http-get ${(p.httpGet.scheme || 'HTTP').toLowerCase()}://:${p.httpGet.port}${p.httpGet.path || '/'}`
@@ -832,7 +947,7 @@
     const ip = waiting || unscheduled ? '' : spec.hostNetwork ? nodeIPs[p.node] : p.ip;
     const kapi = o.kapi || 'kube-api-access-' + podSuffix(p.name + '/kapi');
     const L = [`Name:\t${p.name}`, 'Namespace:\tpayments', 'Priority:\t0', 'Service Account:\tdefault', `Node:\t${unscheduled?'<none>':p.node+'/'+nodeIPs[p.node]}`,
-      ...(unscheduled?[]:[`Start Time:\t${o.started || STARTED}`])];
+      ...(unscheduled?[]:[`Start Time:\t${o.started || (p.age ? timeAgo(p.age, o.now) : STARTED)}`])];
     L.push(...labelLines('Labels:', labels));
     L.push(...(o.annotations?.length ? o.annotations.map((a, i) => (i ? '\t' : 'Annotations:\t') + a) : ['Annotations:\t<none>']), `Status:\t${waiting || unscheduled ? 'Pending' : o.phase || p.status || 'Running'}`,
       // Evicted Pod (kind v1.37, batch 9): Status Failed ke baad Reason aur Message
@@ -849,8 +964,8 @@
       if (c.args) L.push('    Args:', ...c.args.flatMap(a => String(a).split('\n').map(l => '      ' + l)));
       // init container chal ke khatam: Terminated/Completed (kind capture 2026-12-04)
       if (!unscheduled) L.push(...(init && !waiting ? ['    State:\tTerminated', '      Reason:\tCompleted', '      Exit Code:\t0',
-          '      Started:\tFri, 04 Dec 2026 09:14:23 +0000', '      Finished:\tFri, 04 Dec 2026 09:14:23 +0000']
-        : o.state && !init ? o.state : waiting ? ['    State:\tWaiting', `      Reason:\t${waiting}`] : ['    State:\tRunning', '      Started:\t' + (o.stateStarted || 'Fri, 04 Dec 2026 09:14:23 +0000'),
+          '      Started:\t' + (p.age ? timeAgo(p.age, o.now, 1) : 'Fri, 04 Dec 2026 09:14:23 +0000'), '      Finished:\t' + (p.age ? timeAgo(p.age, o.now, 1) : 'Fri, 04 Dec 2026 09:14:23 +0000')]
+        : o.state && !init ? o.state : waiting ? ['    State:\tWaiting', `      Reason:\t${waiting}`] : ['    State:\tRunning', '      Started:\t' + (o.stateStarted || (o.started ? o.started.replace(/:(\d\d) \+0000$/, (_, x) => ':' + String((Number(x) + 1) % 60).padStart(2, '0') + ' +0000') : p.age ? timeAgo(p.age, o.now, 1) : 'Fri, 04 Dec 2026 09:14:23 +0000')),
           // restart ke baad pichhla container (kind v1.37: Last State / Reason / Exit Code / Started / Finished)
           ...(o.lastState && !init ? o.lastState : [])]),
         `    Ready:\t${init && !waiting ? 'True' : ready ? 'True' : 'False'}`, `    Restart Count:\t${init ? 0 : String(p.restarts ?? 0).split(' ')[0]}`);
@@ -1001,37 +1116,51 @@
     });
     return rule('(get|describe) '+o.aliases+'(?=[ /]|$)(.*)',(s,m)=>{
       const raw=m[2].trim().replace(/ (?:-n|--namespace)[ =]payments$/,'');
-      const fmt=raw.match(/(?:^|\s)(?:-o\s*=?\s*|--output[ =])(jsonpath=(?:'[^']*'|"[^"]*"|.+)|json|yaml|wide|name)(?=\s|$)/);
+      const fmt=raw.match(/(?:^|\s)(?:-o\s*=?\s*|--output[ =])(jsonpath=(?:'[^']*'|"[^"]*"|.+)|custom-columns=(?:'[^']*'|"[^"]*"|\S+)|json|yaml|wide|name)(?=\s|$)/);
       const rest=fmt ? raw.slice(0,fmt.index)+' '+raw.slice(fmt.index+fmt[0].length) : raw;
       const args=words(rest), names=[], labels=[], selectors=[];
       for(let i=0;i<args.length;i++){
         const a=args[i];
+        // -n <doosra namespace>: is mission mein sirf payments bana hai (review b10/b11: pehle payments ka data dikhta tha)
+        const nsv=['-n','--namespace'].includes(a)?args[i+1]:(a.match(/^(?:--namespace=|-n=?)(\w[\w-]*)$/)||[])[1];
+        if(nsv!=null && nsv!=='payments' && !o.global)return `(simulator) Is incident ka saara saamaan namespace payments mein hai. Namespace "${nsv}" ko yeh simulator nahi dikhata. -n hata do (ya -n payments likho).`;
         if(['-n','--namespace','--sort-by'].includes(a)){i++;continue;}
+        if(nsv!=null)continue;
         if(a==='-l'||a==='--selector'){selectors.push(args[++i]);continue;}
         if(a==='-L'||a==='--label-columns'){labels.push(...(args[++i]||'').split(','));continue;}
         if(/^(?:-l|--selector)=/.test(a)){selectors.push(a.split('=').slice(1).join('='));continue;}
         if(a.startsWith('-L=')){labels.push(...a.slice(3).split(','));continue;}
         // In flags ka output alag hota hai (LABELS column, watch, saare namespaces). Chupchaap chhodna = jhootha table (batch 9 review)
         if(['--show-labels','-w','--watch','-A','--all-namespaces'].includes(a))return {unscripted:'kubectl '+m[1]+' '+a};
+        if(a==='--show-all' || a==='-a')return bad("error: unknown flag: "+a+"\nSee 'kubectl "+m[1]+" --help' for usage.");
+        if(a==='--show-managed-fields' || a==='--show-managed-fields=true')return '(simulator) managedFields yahan nahi dikhaye jaate. Kaun si field kisne likhi, iska saboot: -o yaml mein kubectl.kubernetes.io/last-applied-configuration annotation.';
         if(!a.startsWith('-'))names.push(a.replace(/^\//,''));
       }
       const mode=fmt?.[1] || '';
       const redirect=o.unavailable?.(s.cluster,m[1],mode);
-      if(redirect)return redirect;
+      if(redirect)return typeof redirect==='string' && !/^\(simulator\)/.test(redirect) ? '(simulator) '+redirect : redirect;
       const docs=o.objects(s.cluster).filter(d=>(!names.length || names.includes(d.metadata.name)) && select(d.metadata.labels || {},selectors.join(',')));
       if(!docs.length && names.length)return notFound(o.resource,names[0]);
       const apiDocs=docs.map(({age,...doc})=>doc);
       const item=names.length===1?apiDocs[0]:{apiVersion:'v1',kind:'List',items:apiDocs};
       let out;
       if(['yaml','json'].includes(mode)||mode.startsWith('jsonpath='))out=objectOutput(item,mode);
+      else if(mode.startsWith('custom-columns=')){
+        // kubectl -o custom-columns=HEADER:.path,... (khaali value → <none>)
+        const cols=mode.slice(15).replace(/^(['"])(.*)\1$/,'$2').split(',').map(x=>{const i=x.indexOf(':');return i<1?null:[x.slice(0,i),x.slice(i+1)];});
+        if(cols.some(x=>!x))return bad('error: custom-columns format specified but no custom columns given');
+        if(!docs.length)out=o.global?'No resources found':'No resources found in payments namespace.';
+        else out=KG.oncall.tbl([cols.map(x=>x[0]),...apiDocs.map(d=>cols.map(([,p])=>{const v=objectOutput(d,'jsonpath={'+(p.startsWith('.')?p:'.'+p)+'}');return typeof v==='string'&&v!==''?v.replace(/ /g,','):'<none>';}))]);
+      }
       else if(!docs.length)out=o.global?'No resources found':'No resources found in payments namespace.';
       else if(m[1]==='describe'){
-        if(!o.describe)return 'Object ke fields dekhne ke liye kubectl get '+o.resource+' '+docs[0].metadata.name+' -o yaml chalao.';
+        if(!o.describe)return '(simulator) Is mission mein iska describe nahi bana. Object ke fields dekhne ke liye kubectl get '+o.resource+' '+docs[0].metadata.name+' -o yaml chalao.';
         out=docs.map(d=>o.describe(d,s.cluster)).join('\n\n');
       }
       else if(mode==='name')out=docs.map(d=>o.resource+'/'+d.metadata.name).join('\n');
       else {
         const wide=mode==='wide';
+        if(wide && o.columns(true).length===o.columns(false).length && !o.global)return '(simulator) Is view mein -o wide ke extra columns nahi bane. Bina -o wide chalao, ya -o yaml dekho.';
         const header=[...o.columns(wide),...labels.map(k=>k.split('/').pop().toUpperCase())];
         const rows=docs.map(d=>[...o.cells(d,wide,s.cluster),...labels.map(k=>d.metadata.labels?.[k] ?? '')]);
         out=KG.oncall.tbl([header,...rows]);
@@ -1041,12 +1170,32 @@
     });
   }
   const kindRe={DaemonSet:'(?:ds|daemonsets?(?:\\.apps)?)',Deployment:'(?:deploy|deployments?(?:\\.apps)?)',StatefulSet:'(?:sts|statefulsets?(?:\\.apps)?)'};
+  // LabelSelector (matchLabels + matchExpressions) kisi labels se milta hai? Khaali selector = sab (asli API jaisa).
+  function selectorMatches(sel, labels) {
+    if (!sel || typeof sel !== 'object') return false;
+    const ml = sel.matchLabels || {}, me = sel.matchExpressions || [];
+    if (!Object.entries(ml).every(([k, v]) => labels[k] === String(v))) return false;
+    return me.every(e => {
+      const has = Object.prototype.hasOwnProperty.call(labels, e.key), vals = (e.values || []).map(String);
+      if (e.operator === 'In') return has && vals.includes(labels[e.key]);
+      if (e.operator === 'NotIn') return !has || !vals.includes(labels[e.key]);
+      if (e.operator === 'Exists') return has;
+      if (e.operator === 'DoesNotExist') return !has;
+      return false;
+    });
+  }
+  // kubectl apply wali yaad: metadata.annotations mein last-applied-configuration (keys A→Z, "annotations":{} ke saath, aakhir mein \n).
+  function withLastApplied(doc, la) {
+    if (!la) return doc;
+    const copy = KG.cloneCluster(la); copy.metadata = { ...(copy.metadata || {}), annotations: copy.metadata?.annotations || {} };
+    return { ...doc, metadata: { ...doc.metadata, annotations: { ...(doc.metadata.annotations || {}), 'kubectl.kubernetes.io/last-applied-configuration': goJSON(copy) + '\n' } } };
+  }
   function controllerView(c) {
     const name=c.kind, isDS=name==='DaemonSet', isSTS=name==='StatefulSet';
     const columns=wide=>isDS?['NAME','DESIRED','CURRENT','READY','UP-TO-DATE','AVAILABLE','NODE SELECTOR','AGE',...(wide?['CONTAINERS','IMAGES','SELECTOR']:[])]:
       ['NAME','READY',...(isSTS?[]:['UP-TO-DATE','AVAILABLE']),'AGE',...(wide?['CONTAINERS','IMAGES',...(isSTS?[]:['SELECTOR'])]:[])];
     return resourceView({aliases:kindRe[name],resource:name.toLowerCase()+'s.apps',columns,
-      objects:k=>k.deleted?[]:[{...k.manifest,status:c.status(k)}],observe:c.observe,describe:c.describe,
+      objects:k=>k.deleted?[]:[withLastApplied({...k.manifest,status:c.status(k)},k.lastApplied)],observe:c.observe,describe:c.describe,
       cells:(d,wide,k)=>{
         const st=d.status,ps=podSpec(d),ct=ps.containers;
         const selector=Object.entries(ps.nodeSelector||{}).map(([k,v])=>k+'='+v).join(',')||'<none>';
@@ -1070,7 +1219,7 @@
     return ['Name:               '+d.metadata.name,'Roles:              '+(d.spec.taints?.some(t=>t.key==='node-role.kubernetes.io/control-plane')||l['node-role.kubernetes.io/control-plane']!=null?'control-plane':'<none>'),
       'Labels:             '+labels.join('\n'+pad),
       'Annotations:        node.alpha.kubernetes.io/ttl: 0\n'+pad+'volumes.kubernetes.io/controller-managed-attach-detach: true',
-      'CreationTimestamp:  Thu, 03 Dec 2026 17:56:03 +0000','Taints:             '+(taints.join('\n'+pad)||'<none>'),'Unschedulable:      '+(d.spec.unschedulable?'true':'false'),
+      'CreationTimestamp:  '+(d.age?timeAgo(d.age,d.now):'Thu, 03 Dec 2026 17:56:03 +0000'),'Taints:             '+(taints.join('\n'+pad)||'<none>'),'Unschedulable:      '+(d.spec.unschedulable?'true':'false'),
       '(baaki hissa — Conditions, Capacity, Pods — yahan chhota kiya)'].join('\n');
   }
   function nodeView(observe) {
@@ -1106,7 +1255,7 @@
           ...(p.ip && p.ip!=='<none>'?{podIP:p.ip}:{}),conditions:[{type:'Ready',status:p.ready==='1/1'?'True':'False'}]}};}),
       columns:w=>['NAME','READY','STATUS','RESTARTS','AGE',...(w?['IP','NODE','NOMINATED NODE','READINESS GATES']:[])],
       cells:(d,w,c)=>{const p=row(c,d);return [p.name,p.ready,p.status,p.restarts,p.age,...(w?[p.ip||'<none>',p.node||'<none>','<none>','<none>']:[])];},
-      describe:(d,c)=>describePod(row(c,d),d.spec,optionsFor(c,row(c,d))),observe});
+      describe:(d,c)=>describePod(row(c,d),d.spec,{now:c.now,...optionsFor(c,row(c,d))}),observe});
   }
   function eventView(events,observe,unavailable) {
     return rule('(?:get (?:events?|ev)|events)(?: (.*))?',(s,m)=>{
@@ -1261,13 +1410,17 @@ Events:
   function controllerMission(o) {
     const doc=KG.yaml.parse(o.source), name=doc.metadata.name, kind=kindRe[doc.kind], resource=doc.kind.toLowerCase()+'.apps';
     const cluster={nodes:nodeInventory(o.nodeAge || '27h'),...o.cluster,manifest:doc};
-    const sync=(c,verb)=>{o.sync(c,verb);if(c.deleted)c.pods=[];};
+    // Controller delete: sirf uske apne Pods jaate hain (client jaise baaki Pods rehte hain — review b10/b11).
+    const sync=(c,verb)=>{o.sync(c,verb);if(c.deleted)c.pods=(c.pods||[]).filter(p=>!String(p.name).startsWith(name+'-'));};
     sync(cluster,'initial');
     function read(s){return s.cluster.deleted?notFound(doc.kind.toLowerCase()+'s.apps',name):null;}
     return mission({...o,resource,cluster,manageDeletion:true,onInstall:(s)=>sync(s.cluster,'apply'),
       reads:[...(o.preReads||[]),controllerView({kind:doc.kind,status:o.status,age:o.age,describe:o.describe,observe:o.controllerEvidence}),
         nodeView(o.nodeEvidence),workloadPods(o.specFor || ((c)=>podSpec(c.manifest)),o.podOptions || (()=>({})),o.podEvidence,o.podUnavailable,o.podStatus),
-        ...o.reads],
+        ...o.reads,
+        // get events: mission ne apna events rule nahi diya → Pods ke wahi events jo describe pod dikhata hai (review b10/b11:
+        // pehle "No events found." aata tha, jabki describe mein BackOff tha).
+        eventsRule(s=>(s.cluster.pods||[]).flatMap(p=>getEvents(((o.podOptions||(()=>({})))(s.cluster,p)||{}).events||[],p.name)),o.podEvidence)],
       writes:install=>{
         const update=(s,mutate,verb)=>{if(read(s))return read(s);const d=KG.cloneCluster(s.cluster.manifest);mutate(d);return install(s,d,verb);};
         const writes=resourceChanges(kind,name,install).map(r=>({...r,out:(s,m)=>read(s)||r.out(s,m)}));
@@ -1294,7 +1447,7 @@ Events:
             }},'resource requirements updated');
           }),
           rule('set env '+kind+'[ /]'+name+' ([A-Za-z_][A-Za-z_0-9]*)=(\\S+)',(s,m)=>update(s,d=>{
-            const ctr=podSpec(d).containers[0];ctr.env=(ctr.env||[]).filter(e=>e.name!==m[1]);ctr.env.push({name:m[1],value:m[2]});
+            const ctr=podSpec(d).containers[0],value=words(m[2])[0]??'';ctr.env=(ctr.env||[]).filter(e=>e.name!==m[1]);ctr.env.push({name:m[1],value});
           },'env updated')),
           rule('rollout restart '+kind+'[ /]'+name,s=>{
             if(read(s))return read(s);changed(s);sync(s.cluster,'restart');return resource+'/'+name+' restarted';
@@ -1365,6 +1518,6 @@ Events:
   KG.incidentKit = {
     bad, notFound, execId, missingTool, NS, words, edit, pod, deployment, service, target, podSuffix,
     record, seen, after, changed, rule, remote, getYAML, format, goJSON, podSpec, main, binary, size, qty,
-    controllerMission, describeNode, pvcView, replicaSetView, revisionView, resourceView, controllerView, nodeInventory, nodeView, eligibleNodes, workloadPods, eventView, rolloutView, kindRe, describeController, describeClaim, objectRead, sliceReads, podReads, resourceChanges, tabwrite, describeTable, describePod, describeDeploy, probeText, dfOut, busyboxDf, validateDoc, storedManifest, mission, patchRule, tailOf, withHits, http, nginxError, nginxWelcome, pyErrorPage, question, level, rsHash, podEvents, getEvents, eventsRule,
+    controllerMission, selectorMatches, undoWarn, timeAgo, describeNode, pvcView, replicaSetView, revisionView, resourceView, controllerView, nodeInventory, nodeView, eligibleNodes, workloadPods, eventView, rolloutView, kindRe, describeController, describeClaim, objectRead, sliceReads, podReads, resourceChanges, tabwrite, describeTable, describePod, describeDeploy, probeText, dfOut, busyboxDf, validateDoc, storedManifest, mission, patchRule, tailOf, withHits, http, nginxError, nginxWelcome, pyErrorPage, question, level, rsHash, podEvents, getEvents, eventsRule,
   };
 })();

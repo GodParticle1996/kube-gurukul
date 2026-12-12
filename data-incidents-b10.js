@@ -300,8 +300,11 @@ Commercial support is available at
         const p = byDeploy ? c.pods.find(x => x.rs === c.live) || c.pods[0] : c.pods.find(x => x.name === m[1]);
         if (!p) return notFound('pods', m[1]);
         if (/--previous|-p\b/.test(m[2] || '') && !p.crash) return bad(`Error from server (BadRequest): previous terminated container "nginx" in pod "${p.name}" not found`);
-        const out = (byDeploy ? `Found ${roWeb(c).length} pods, using pod/${p.name}\n` : '') + tailOf(roLogs(c, p), m);
-        roSeen(s, out); return out;
+        let out = (byDeploy ? `Found ${roWeb(c).length} pods, using pod/${p.name}\n` : '') + tailOf(roLogs(c, p), m);
+        roSeen(s, out);
+        // review b10/b11: fix pehle kar diya toh crash wala Pod bacha hi nahi — kaam 1 atak jaata tha.
+        if (!c.evidence.rofs && !c.pods.some(x => x.crash)) out += '\n(simulator) Ab koi Pod crash nahi kar raha, toh purani galti in logs mein nahi dikhti. Kaam 1 ka saboot dekhna ho: kubectl rollout undo deploy/web (toota v2 wapas aayega), uske naye Pod ke logs padho, phir apna fix dobara apply karo.';
+        return out;
       }),
       // kind out-ro2 / out-ro4: band hardening wale Pod mein likhna mana; v1 Pod mein chal jaata hai (exit 0, kuch nahi chhapta).
       // exec deploy/web: kubectl ek Ready Pod chunta hai, koi extra line nahi chhaapta (kind cap-b10).
@@ -315,7 +318,8 @@ Commercial support is available at
         if (t || e) {
           if (open) return '';
           const out = t ? `touch: ${t[1]}: Read-only file system\ncommand terminated with exit code 1` : `sh: can't create ${e[1]}: Read-only file system\ncommand terminated with exit code 1`;
-          if (p.rs === c.live && roOK(c)) record(s, 'proof', out);
+          // proof sirf tab ginte hain jab rollout ka saboot (kaam 2) pehle aa chuka ho — kaam ulte kram mein na jeetein.
+          if (p.rs === c.live && roOK(c) && c.evidence.done > c.fixedAt) record(s, 'proof', out);
           return bad(out);
         }
         if (/^ls (?:-\w+ )?\/var\/cache\/nginx\/?$/.test(cmd)) return 'client_temp\nfastcgi_temp\nproxy_temp\nscgi_temp\nuwsgi_temp';
@@ -424,7 +428,7 @@ spec:
     const d = c.manifest, n = ++c.runs, uid = first ? PF_UID0 : n === 2 ? PF_UID1 : pfUid(String(n)), bl = d.spec.backoffLimit ?? 6, code = pfExit(d);
     const pod = (i, age) => ({ name: 'refund-batch-' + (first ? PF_PODS0[i] : n === 2 && i === 0 ? 'lxmrl' : podSuffix('pf' + n + '-' + i)), labels: pfLabels(uid), ready: '0/1',
       status: code ? 'Error' : 'Completed', restarts: 0, age, ip: '10.244.' + (i % 2 ? 2 : 1) + '.' + (140 + i), node: i % 2 ? 'gurukul-worker2' : 'gurukul-worker', code });
-    c.uid = uid; c.bl = bl; c.first = first; c.ignored = false;
+    c.uid = uid; c.bl = bl; c.first = first; c.ignored = false; c.gone = [];
     if (!code) { c.status = 'Complete'; c.reason = null; c.dur = '4s'; c.age = '6s'; c.jobPods = [pod(0, '6s')]; return; }
     const act = pfAction(d, code);
     if (act.action === 'FailJob') { c.status = 'Failed'; c.reason = 'PodFailurePolicy'; c.rule = act.index; c.dur = '10s'; c.age = '10s'; c.jobPods = [pod(0, '10s')]; return; }
@@ -515,7 +519,7 @@ ${describeTable([['Type', 'Reason', 'Age', 'From', 'Message'], ['----', '------'
     describe: (d, c) => pfDescribe(c) + pfTip(c),
     observe: pfSeen });
   const pfPods = resourceView({ aliases: '(?:pods?|po)', resource: 'pods',
-    objects: c => [...c.jobPods].sort((a, b) => a.name < b.name ? -1 : 1).map(p => ({ apiVersion: 'v1', kind: 'Pod', metadata: { name: p.name, namespace: 'payments', labels: p.labels },
+    objects: c => c.jobPods.filter(p => !(c.gone || []).includes(p.name)).sort((a, b) => a.name < b.name ? -1 : 1).map(p => ({ apiVersion: 'v1', kind: 'Pod', metadata: { name: p.name, namespace: 'payments', labels: p.labels },
       spec: { ...podSpec(c.manifest), nodeName: p.node }, status: { phase: p.status === 'Completed' ? 'Succeeded' : 'Failed', podIP: p.ip,
         containerStatuses: [{ name: 'refund', image: 'docker.io/library/busybox:1.36', ready: false, restartCount: 0, started: false,
           state: { terminated: { exitCode: p.code, reason: p.code ? 'Error' : 'Completed' } } }] } })),
@@ -576,20 +580,22 @@ ${describeTable([['Type', 'Reason', 'Age', 'From', 'Message'], ['----', '------'
       }
       return '';
     },
-    onInstall: s => { const c = s.cluster; if (c.creating) pfRun(c, false); else c.bl = c.manifest.spec.backoffLimit ?? 6; c.creating = false; },
+    onInstall: s => { const c = s.cluster; c.justRan = !!c.creating; if (c.creating) pfRun(c, false); else c.bl = c.manifest.spec.backoffLimit ?? 6; c.creating = false; },
+    afterInstall: s => s.cluster.justRan ? `\n(simulator) Job ko chalne diya: ab jo dikhega woh ~${s.cluster.age} baad ka haal hai.` : '',
     reads: [pfJobs, pfPods,
       rule('logs (?:-l |--selector[ =])job-name=refund-batch((?: --tail[ =]\\d+)*)', (s, m) => {
-        const c = s.cluster; if (!c.jobPods.length) return 'No resources found in payments namespace.';
+        const c = s.cluster, live = c.jobPods.filter(p => !(c.gone || []).includes(p.name)); if (!live.length) return 'No resources found in payments namespace.';
         const n = Number((m[1].match(/--tail[ =](\d+)/) || [0, 10])[1]);
-        return c.jobPods.map(() => pfLog.slice(-n).join('\n')).join('\n');
+        return live.map(() => pfLog.slice(-n).join('\n')).join('\n');
       }),
       rule('logs (?:(?:jobs?|job\\.batch)/refund-batch|(?:pod/)?(refund-batch-[a-z0-9]{5}))((?: --previous| -p| --tail[ =]\\d+)*)', (s, m) => {
         const c = s.cluster;
         if (!m[1] && c.deleted) return notFound('jobs.batch', 'refund-batch');
-        const p = m[1] ? c.jobPods.find(x => x.name === m[1]) : [...c.jobPods].sort((a, b) => a.name < b.name ? 1 : -1)[0];
+        const live = c.jobPods.filter(p => !(c.gone || []).includes(p.name));
+        const p = m[1] ? live.find(x => x.name === m[1]) : [...live].sort((a, b) => a.name < b.name ? 1 : -1)[0];
         if (!p) return m[1] ? bad(`error: error from server (NotFound): pods "${m[1]}" not found in namespace "payments"`) : bad('error: timed out waiting for the condition');
         if (/--previous|-p\b/.test(m[2] || '')) return bad(`Error from server (BadRequest): previous terminated container "refund" in pod "${p.name}" not found`);
-        return (!m[1] && c.jobPods.length > 1 ? `Found ${c.jobPods.length} pods, using pod/${p.name}\n` : '') + tailOf((p.code ? pfLog : [pfLog[0]]).join('\n'), m);
+        return (!m[1] && live.length > 1 ? `Found ${live.length} pods, using pod/${p.name}\n` : '') + tailOf((p.code ? pfLog : [pfLog[0]]).join('\n'), m);
       }),
       rule('wait --for=condition=(complete|failed) (?:jobs?|job\\.batch)/refund-batch(?: --timeout[ =][\\w.]+)?', (s, m) => {
         const c = s.cluster;
@@ -600,6 +606,11 @@ ${describeTable([['Type', 'Reason', 'Age', 'From', 'Message'], ['----', '------'
       eventsRule(s => { const c = s.cluster; return c.deleted ? [] : pfEvents(c).map(([type, reason, age, , msg]) => [age, type, reason, 'job/refund-batch', msg]); }, pfSeen),
     ],
     writes: install => [
+      // Pod delete: sirf list se hatta hai. Job ke counters (failed: 5) aur events wahi rehte hain (asli Job jaisa).
+      rule('delete (?:pods?|po)[ /](refund-batch-[a-z0-9]{5})', (s, m) => {
+        const c = s.cluster; if (!c.jobPods.some(p => p.name === m[1]) || (c.gone || []).includes(m[1])) return notFound('pods', m[1]);
+        (c.gone ||= []).push(m[1]); return `pod "${m[1]}" deleted from payments namespace`;
+      }),
       rule('delete (?:' + PF_JOB + '[ /]refund-batch|-f refund-batch\\.yaml)( --ignore-not-found(?:=true)?| --wait(?:=\\w+)?)*', (s, m) => {
         const c = s.cluster; if (c.deleted) return /--ignore-not-found/.test(m[0]) ? '' : notFound('jobs.batch', 'refund-batch');
         c.deleted = true; c.jobPods = []; changed(s);
@@ -807,6 +818,10 @@ ${rep == null ? '' : `  replicas: ${rep}\n`}  selector:
   const HPA_RE = '(?:hpa|horizontalpodautoscalers?(?:\\.autoscaling)?)';
   const hpMission = controllerMission({
     file: hpFile, source: hpSource, nodeAge: '42d', fileDesc: 'pay-api Deployment (CI yahi apply karta hai)',
+    // review b10/b11: replicas ko patch se chhedna pehle chupchaap "patched" deta tha, kuch badalta nahi tha.
+    preReads: [rule('patch ' + dep + '[ /]pay-api (.*)', (s, m) => /replicas/.test(m[1])
+      ? '(simulator) Is mission mein replicas ka patch scripted nahi. Live object badalne se file ki galti nahi jaati: CI ka agla kubectl apply phir file wala replicas lagayega. Asli kaam file aur last-applied mein hai.'
+      : { pass: true })],
     strict: true, names: c => [...c.pods.map(p => p.name), ...c.sets.map(x => x.name), 'pay-api'],
     strictTypes: 'pods?|po|deploy|deployments?|rs|replicasets?|hpa|horizontalpodautoscalers?|all',
     cluster: (() => {
@@ -847,21 +862,37 @@ ${rep == null ? '' : `  replicas: ${rep}\n`}  selector:
       rule('apply view-last-applied ' + dep + '[ /]pay-api(?: -o yaml)?', s => format(sortKeys(s.cluster.lastApplied))),
       // kind out-hpa "explain replicas"
       rule('explain (?:deploy(?:ment)?s?(?:\\.apps)?)\\.spec\\.replicas', () => 'GROUP:      apps\nKIND:       Deployment\nVERSION:    v1\n\nFIELD: replicas <integer>\n\n\nDESCRIPTION:\n    Number of desired pods. This is a pointer to distinguish between explicit\n    zero and not specified. Defaults to 1.\n    \n'),
-      rule('logs (?:pod/)?(pay-api-[\\w-]+|deploy(?:ment)?/pay-api)', () => ({ unscripted: 'kubectl logs (pay-api nginx ke access logs)' })),
+      rule('logs (?:pod/)?(pay-api-[\\w-]+|deploy(?:ment)?/pay-api)', () => '(simulator) Is mission mein pay-api ke access logs nahi banaye gaye. 503 ka saboot HPA aur Deployment ke events mein hai: kubectl describe hpa pay-api'),
     ],
     writes: (install, sync) => [
+      // Pod delete: ReplicaSet turant naya Pod banata hai (review b10/b11: pehle Pod hamesha ke liye gayab ho jaata tha).
+      rule('delete (?:pods?|po)[ /](pay-api-[\\w-]+)', (s, m) => {
+        const p = s.cluster.pods.find(x => x.name === m[1]); if (!p) return notFound('pods', m[1]);
+        p.name = p.rs + '-' + podSuffix(p.name + '/del/' + s.history.length); p.age = '3s'; hpSort(s.cluster);
+        return `pod "${m[1]}" deleted from payments namespace`;
+      }),
       // kind out-hpa "set-last-applied": har baar "configured"; live object nahi badalta.
       rule('apply set-last-applied -f ' + hpFile.replace('.', '\\.') + '(?: --create-annotation(?:=true|=false)?)?', s => {
         const c = s.cluster; if (c.deleted) return notFound('deployments.apps', 'pay-api');
         let doc; try { doc = KG.yaml.parse(s.edited?.[hpFile] ?? hpSource); } catch { return bad(`error: error parsing ${hpFile}`); }
         c.lastApplied = doc; changed(s); return 'deployment.apps/pay-api configured';
       }),
-      rule('apply edit-last-applied .*', () => ({ unscripted: 'kubectl apply edit-last-applied (editor kholta hai). Yahan: file se replicas hatao, phir kubectl apply set-last-applied -f pay-api.yaml' })),
+      rule('apply edit-last-applied .*', () => '(simulator) edit-last-applied ek editor kholta hai, jo yahan nahi chalta. Wahi kaam: file se replicas hatao, phir kubectl apply set-last-applied -f pay-api.yaml'),
       // kind test-58 ALT-SSA: bina replicas ki file → "serverside-applied", Pods 6 hi; last-applied bhi nayi file (bina replicas, bina "annotations":{}).
-      rule('apply --server-side(?:=true)? -f ' + hpFile.replace('.', '\\.'), s => {
+      rule('apply (.*--server-side(?:=true)?(?: .*)?)', (s, m) => {
+        // review b10/b11: --server-side -f ke pehle/baad, --force-conflicts, --field-manager — sab asli kubectl jaise
+        const a = words(m[1]); let file = null;
+        for (let i = 0; i < a.length; i++) {
+          const x = a[i];
+          if (x === '-f' || x === '--filename') file = a[++i];
+          else if (/^(?:-f|--filename)=/.test(x)) file = x.split('=').slice(1).join('=');
+          else if (x === '--field-manager') i++;
+          else if (!/^(?:--server-side(?:=true)?|--force-conflicts(?:=true)?|--field-manager=\S+)$/.test(x)) return { pass: true };
+        }
+        if (file !== hpFile) return { pass: true };
         const c = s.cluster;
         let doc; try { doc = KG.yaml.parse(s.edited?.[hpFile] ?? hpSource); } catch { return bad(`error: error parsing ${hpFile}`); }
-        if (doc.spec?.replicas != null) return { unscripted: 'kubectl apply --server-side jab file mein replicas ho (HPA ke saath field ka jhagda)' };
+        if (doc.spec?.replicas != null) return '(simulator) File mein abhi replicas hai: server-side apply mein HPA ke saath us field ka jhagda (conflict) hota hai. Pehle file se replicas hatao.';
         const copy = JSON.parse(JSON.stringify(doc));
         c.pending = { rep: c.replicas };
         const out = install(s, doc, 'serverside-applied');
@@ -876,12 +907,12 @@ ${rep == null ? '' : `  replicas: ${rep}\n`}  selector:
         if (!prev) return bad('error: no rollout history found for deployment "pay-api"');
         c.manifest = KG.cloneCluster(c.manifest); c.manifest.spec.template.spec = KG.cloneCluster(prev.spec); c.manifest.spec.replicas = c.replicas; c.restarts = Number(prev.key.split('|').pop());
         sync(c, 'apply'); changed(s);
-        return "Warning: resource deployments/pay-api was previously managed with 'kubectl apply'. Rolling back will not update the kubectl.kubernetes.io/last-applied-configuration annotation, which may cause unexpected behavior on future 'kubectl apply' operations. Consider using 'kubectl apply' with your original manifests to roll back instead.\ndeployment.apps/pay-api rolled back";
+        return KG.incidentKit.undoWarn('deployments', 'pay-api') + '\ndeployment.apps/pay-api rolled back';
       }),
     ],
-    goal: 'Raat 9 baje se pehle pay-api v3 release karo (file pay-api.yaml). Deploy ke waqt Pods 6 se neeche na girein. Pods ki ginti HPA sambhalta hai (min 6, max 10): HPA mat chhedo. Agle har deploy ke liye bhi file theek rakho.',
+    goal: 'Raat 9 baje se pehle pay-api v3 release karo (file pay-api.yaml). Deploy ke waqt Deployment ki replicas ki ginti 6 se neeche na jaaye (HPA ka min). Pods ki ginti HPA sambhalta hai (min 6, max 10): HPA mat chhedo. Agle har deploy ke liye bhi file theek rakho.',
     tasks: [seen('20 minute pehle checkout par 503 kyun aaye? HPA ya Deployment ke events dekho: Pods kitne tak gire, aur kisne wapas badhaye?', 'dip'),
-      after('v3 live, 6/6 Pods, file mein replicas nahi, aur v3 ke deploy mein Pods 6 se neeche nahi gire.', 'done', hpOK)],
+      after('v3 live, 6/6 Pods, file mein replicas nahi, aur v3 ke deploy mein replicas ki ginti 6 se neeche nahi gayi.', 'done', hpOK)],
     solution: ['kubectl get deploy pay-api', 'kubectl get hpa', 'kubectl describe hpa pay-api', 'kubectl describe deploy pay-api', 'kubectl diff -f pay-api.yaml',
       edit(hpFile, '  replicas: 2\n', ''), 'kubectl diff -f pay-api.yaml', 'kubectl apply set-last-applied -f pay-api.yaml', 'kubectl diff -f pay-api.yaml',
       edit(hpFile, 'value: v2', 'value: v3'), 'kubectl diff -f pay-api.yaml', 'kubectl apply -f pay-api.yaml', 'kubectl rollout status deploy/pay-api'],
@@ -897,11 +928,11 @@ ${rep == null ? '' : `  replicas: ${rep}\n`}  selector:
       'Ab release: VERSION v3.',
       'diff mein sirf VERSION badla. replicas ki koi line nahi.',
       'Deploy. HPA ke 6 Pods ke saath rolling update.',
-      'Rollout poora: v3 ke 6 Pods, aur Pods 6 se neeche nahi gire.'],
+      'Rollout poora: v3 ke 6 Pods. Replicas ki ginti 6 se neeche nahi gayi. (Rollout ke beech 1 Pod kuch second unavailable dikh sakta hai: 25% maxUnavailable. Yeh normal hai, 6 se 2 wali giravat nahi.)'],
     hints: ['kubectl describe hpa pay-api ke Events padho: HPA ne Pods kyun badhaye? Phir kubectl diff -f pay-api.yaml chalao: apply se pehle dikhata hai kya badlega.',
       'File ka replicas: 2 har deploy par HPA ke 6 ko 2 kar deta hai. replicas line hatao. Par seedha apply mat karo: kubectl ko pichhli file yaad hai (last-applied), woh field hatayega aur default 1 lagega. Pehle kubectl apply set-last-applied -f pay-api.yaml, phir diff, phir v3 aur apply.'],
     cause: 'pay-api par HPA laga hai (min 6, max 10). Par CI wali file mein abhi bhi purana replicas: 2 likha tha. Har kubectl apply file ka 2 lagata hai: Pods 6 se 2, aur ~10 second baad HPA unhe wapas 6 karta hai. Un 10 second mein 2 Pods pe poora traffic: 503. Peak par HPA 9 Pods rakhta, toh deploy 9 se 2 kar deta.',
-    successText: 'v3 live hai, aur deploy ke waqt Pods 6 se neeche nahi gire. Ab file mein replicas nahi: Pods ki ginti sirf HPA ki.<br>Agli baar: HPA lagao toh Deployment ki file se replicas hatao. Pehle kubectl apply set-last-applied (ya edit-last-applied) se kubectl ki yaad se bhi hatao, warna pehli apply 1 Pod kar degi. Apply se pehle kubectl diff.',
+    successText: 'v3 live hai, aur deploy ke waqt replicas ki ginti 6 se neeche nahi gayi. Ab file mein replicas nahi: Pods ki ginti sirf HPA ki.<br>Agli baar: HPA lagao toh Deployment ki file se replicas hatao. Pehle kubectl apply set-last-applied se kubectl ki yaad se bhi hatao, warna pehli apply 1 Pod kar degi. Apply se pehle kubectl diff.',
   });
   // File apply: client-side 3-way faisla (c.pending), "unchanged", aur last-applied ki yaad.
   { const f = hpMission.files[hpFile], apply = f.apply;
@@ -1011,7 +1042,8 @@ spec:
       const drop = api.slice(want), keep = api.slice(0, want), lost = drop.reduce((n, p) => n + p.conns, 0);
       if (lost) keep[0].conns += lost; api = keep;
     }
-    c.churn = fixed;
+    // churn = connections kabhi-kabhi band hote hain (koi bhi had 1..1000). Jeet ke liye kaFixed (10..1000) alag se chahiye.
+    c.churn = kaMax(set.spec) > 0 && kaMax(set.spec) <= 1000;
     c.pods = [...side, ...api]; kaSort(c); kaTick(c);
   }
   const kaLive = c => c.sets.find(x => x.name === c.live).spec;
@@ -1096,8 +1128,8 @@ spec:
         const c = s.cluster, api = kaApi(c).slice().sort((a, b) => a.name < b.name ? -1 : 1), p = api[kaCurlOrder[c.curl++ % kaCurlOrder.length] % api.length];
         const body = p.name + '\n', head = `HTTP/1.1 200 OK\nServer: BaseHTTP/0.6 Python/3.12.16\nDate: Wed, 09 Dec 2026 19:12:0${c.curl % 10} GMT\nContent-Type: text/plain\nContent-Length: ${body.length}` +
           (c.churn && kaMax(kaLive(c)) === 1 ? '\nConnection: close' : '');
-        const f = m[1] || '';
-        return /I/.test(f) ? head + '\n' : (/i/.test(f) ? head + '\n\n' : '') + p.name;
+        const f = m[1] || '', vnote = /v/.test(f) ? '(simulator) curl -v ki lambi stderr (connect, TLS, headers) yahan nahi dikhayi jaati. Headers ke liye -si chalao.\n' : '';
+        return vnote + (/I/.test(f) ? head + '\n' : (/i/.test(f) ? head + '\n\n' : '') + p.name);
       }),
       rule('get (?:rs|replicasets?(?:\\.apps)?)', s => tbl([['NAME', 'DESIRED', 'CURRENT', 'READY', 'AGE'], ...s.cluster.sets.slice().sort((a, b) => a.name < b.name ? -1 : 1).map(x => {
         const n = kaApi(s.cluster).filter(p => p.rs === x.name).length; return [x.name, n, n, n, x.name === KA_RS0 ? '3h' : '40s']; }),
@@ -1109,7 +1141,7 @@ spec:
         const c = s.cluster; kaSpread(kaApi(c).slice().sort((a, b) => a.name < b.name ? -1 : 1)); kaTick(c); changed(s);
         return 'deployment.apps/checkout restarted';
       }),
-      rule('delete (?:pods?|po)[ /](pay-api-[\\w-]+|checkout-[\\w-]+)', () => ({ unscripted: 'kubectl delete pod (is mission mein)' })),
+      rule('delete (?:pods?|po)[ /](pay-api-[\\w-]+|checkout-[\\w-]+)', () => '(simulator) Is mission mein Pod delete scripted nahi. Asli cluster mein ReplicaSet turant naya Pod bana deta. Wajah connections mein hai, Pod mein nahi.'),
     ],
     goal: 'Sale chal rahi hai. pay-api ke 6 Pods mein se sirf 2 kaam kar rahe hain. Aisa fix karo ki load har Pod par bante, aur aage ke scale-up mein naye Pods ko bhi traffic mile. Saboot: fix ke baad pay-api 8 Pods karo, aur checkout ke logs mein naye Pods dikhne chahiye. checkout ka code nahi badal sakte (doosri team ka hai).',
     tasks: [seen('Naye Pods ko traffic kyun nahi? checkout aur pay-api ke logs padho. Client se seedha curl karke bhi dekho.', 'skew'),
@@ -1242,8 +1274,8 @@ spec:
           ['gRPC toh aur zyada: ek hi connection par hazaaron calls ek saath.', 'Haan. gRPC server par MaxConnectionAge, ya client-side balancing, ya service mesh (L7).', 'Service ke type se fark nahi. kube-proxy har type mein connection ke level par hi kaam karta hai.']),
         question('Doosri team bole: "checkout ko restart kar dete hain har scale ke baad." Kya kahoge?', ['Theek hai', 'Kaam toh karega, par har scale par yaad rakhna padega; had server par lagao', 'Galat: checkout restart karne se pay-api ke Pods bhi restart ho jaayenge'], 1,
           ['HPA raat 3 baje scale kare toh kaun restart karega?', 'Haan. Fix aisa ho jo apne aap chale: connection ki had pay-api par.', 'Dono alag Deployments hain. Ek ka restart doosre ko nahi chhoota.']),
-        question('Kaise pakdoge ki yahi dikkat hai?', ['CPU dashboard: purane Pods ka CPU sabse zyada', 'Pods ki requests ginti: naye 0, purane bhare; curl naye tak jaata hai', 'kubectl describe svc pay-api ke Endpoints mein naye Pods nahi dikhenge'], 1,
-          ['CPU se sirf asar dikhta hai, wajah nahi.', 'Haan. Ginti se pata chalta hai ki load kahan hai. curl se pata chalta hai ki Service theek hai.', 'Endpoints mein naye Pods dikhte hain. Isi liye yeh dikkat chupi rehti hai.'])],
+        question('Sabse pakka saboot kya hai ki keep-alive connections hi wajah hain?', ['CPU dashboard: purane Pods ka CPU sabse zyada', 'Pods ki requests ginti: naye 0, purane bhare; curl naye tak jaata hai', 'kubectl describe svc pay-api ke Endpoints mein naye Pods nahi dikhenge'], 1,
+          ['CPU se dikhta hai ki load atka hai. Par kyun atka (connections), yeh CPU nahi batata.', 'Haan. Ginti se pata chalta hai ki load kahan hai. curl se pata chalta hai ki Service theek hai.', 'Endpoints mein naye Pods dikhte hain. Isi liye yeh dikkat chupi rehti hai.'])],
       cards: [['Pods badhaye, naye Pods khaali?', 'Keep-alive connections purane Pods se chipke hain. Service sirf naye connection ko baant-ti hai.'],
         ['Fix kya?', 'Server par connection ki had: requests ya umar (MAX_REQUESTS_PER_CONN, max-connection-age). Ya L7 load balancer.'],
         ['Restart kyun nahi?', 'Ek baar baat-ta hai. Agla scale-up phir khaali Pods.']],

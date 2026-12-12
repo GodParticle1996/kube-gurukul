@@ -1,0 +1,33 @@
+# PAY-77 (aaj raat): naya bank config, aur pehli raat debug logs on.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: settle-worker
+  namespace: lab67
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: settle-worker
+  template:
+    metadata:
+      labels:
+        app: settle-worker
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: worker
+        image: python:3.12-alpine
+        command: [python, -u, /code/worker.py]
+        env:
+        - name: BANK_ENV
+          value: prod-v2
+        - name: LOG_LEVEL
+          value: debug
+        volumeMounts:
+        - name: code
+          mountPath: /code
+      volumes:
+      - name: code
+        configMap:
+          name: worker-code

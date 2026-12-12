@@ -202,6 +202,22 @@ kubectl delete crd reports.chaipay.io --ignore-not-found` },
     concept: 'externalTrafficPolicy Local aur Pods ko nodes par baantna', decision: 'Cluster karo, Pod delete, ya anti-affinity + matchLabelKeys?', levels: ['inc-etp-local'], trees: [],
     start: './setup.sh                 # pay-gw + bank ka LB; ek worker cordon karke deploy, phir uncordon',
     cleanup: './cleanup.sh               # workers uncordon + kubectl delete ns lab63' },
+  { id: '64-sts-forced-rollback', num: '64', icon: '📒', title: 'Undo ho gaya, phir bhi ledger-2 gira', mins: 12,
+    concept: 'StatefulSet forced rollback (OrderedReady)', decision: 'Undo, restart, ya template theek karke atka Pod delete?', levels: ['inc-sts-forced-rollback'], trees: [],
+    start: './setup.sh                 # ledger (3 Pods + PVC), strict wala deploy, phir rollout undo',
+    cleanup: 'kubectl delete ns lab64       # PVCs bhi namespace ke saath jaate hain' },
+  { id: '65-netpol-and-or', num: '65', icon: '🚪', title: 'Ek dash ne darwaaza khol diya', mins: 10,
+    concept: 'NetworkPolicy: from mein AND vs OR', decision: 'Policy hatao, podSelector akela, ya ek peer mein dono selectors?', levels: ['inc-netpol-and-or'], trees: [],
+    start: './setup.sh                 # ledger-db + 3 clients (2 namespaces), phir SEC-305 wali policy',
+    cleanup: 'kubectl delete ns lab65 lab65-settle lab65-mkt' },
+  { id: '66-crd-stored-versions', num: '66', icon: '🗃️', title: 'Purana version hatao, CI laal', mins: 12,
+    concept: 'CRD storedVersions aur StorageVersionMigration', decision: 'storedVersions patch karo, ya pehle data migrate?', levels: ['inc-crd-stored-versions'], trees: [],
+    start: './setup.sh                 # PayRoute CRD (v1alpha1 data, v1 storage), phir CI ka fail apply',
+    cleanup: './cleanup.sh               # CRD, migration aur lab66 (toote PayRoutes bhi saaf)' },
+  { id: '67-logs-rotated', num: '67', icon: '🧻', title: 'WARN kahan gaya?', mins: 10,
+    concept: 'Kubelet log rotation aur node ki purani log files', decision: 'kubectl logs par bharosa, ya node ki rotate hui files?', levels: ['inc-logs-rotated'], trees: [],
+    start: './setup.sh                 # settle-worker (debug logs) deploy, ~40s mein logs rotate',
+    cleanup: 'kubectl delete ns lab67' },
 ];
 
 KG.realLabsForLevel = levelId => KG.realLabs.filter(l => (l.levels || []).includes(levelId));
@@ -251,7 +267,7 @@ KG.realLabsForLevel = levelId => KG.realLabs.filter(l => (l.levels || []).includ
       <p>Simulator mein seekha, ab <b>kind</b> cluster par karo. Har lab ek toota hua production scenario hai —
       tum diagnose + fix karte ho, aur <code>./verify.sh</code> batata hai sach mein theek hua ya nahi
       (❌ par <b>hint</b>, jawab nahi). ${KG.realLabs.filter(l => !l.untested).length} labs asli 3-node kind cluster par test kiye gaye hain
-      (labs 01–19: 2026-11-24, labs 20–23: 2026-12-03, labs 24–31: 2026-12-04, labs 32–35: 2026-12-05, labs 36–39: 2026-12-06, labs 40–47: 2026-12-07 aur 08, labs 48–51: 2026-12-08 — Kubernetes v1.37, Helm 4).${KG.realLabs.some(l => l.untested) ? ' <b>🧪 Naya</b> likhe labs jo abhi test nahi hue, unke card par yeh saaf likha hai.' : ''}</p>
+      (labs 01–19: 2026-11-24, labs 20–23: 2026-12-03, labs 24–31: 2026-12-04, labs 32–35: 2026-12-05, labs 36–39: 2026-12-06, labs 40–47: 2026-12-07 aur 08, labs 48–51: 2026-12-08, labs 52–63: 2026-12-09, labs 64–67: 2026-12-12 — Kubernetes v1.37, Helm 4).${KG.realLabs.some(l => l.untested) ? ' <b>🧪 Naya</b> likhe labs jo abhi test nahi hue, unke card par yeh saaf likha hai.' : ''}</p>
       <div class="dd-how"><span>✅ ${done.length}/${KG.realLabs.length} labs ho gaye</span><span>⏱️ har lab 10–25 min</span><span>🧠 ek baar mein ek lab</span></div>`));
 
     wrap.appendChild(cmdBlock('⚡ Ek baar ka setup (Docker + kind + kubectl chahiye)', 'cd kube-gurukul/real-labs\n./setup.sh            # 3-node kind cluster + metrics-server\nkubectl get nodes'));

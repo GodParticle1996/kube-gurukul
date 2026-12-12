@@ -1,0 +1,45 @@
+# Lab 67: settle-worker ka code. Deployment settle-worker.yaml mein hai (CI wali file).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab67
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: worker-code
+  namespace: lab67
+data:
+  worker.py: |
+    import os, sys, time, datetime
+    LVL = os.environ.get("LOG_LEVEL", "info").lower()
+    ENV = os.environ.get("BANK_ENV", "prod")
+    out = sys.stdout
+    def ts(): return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+    def log(level, msg):
+        if level == "DEBUG" and LVL != "debug": return
+        out.write(f"{ts()} {level} {msg}\n")
+    log("INFO", "settle-worker v4.2 starting")
+    if ENV in ("prod", "sandbox"):
+        bank = ENV
+    else:
+        bank = "sandbox"
+        log("WARN", f"BANK_ENV={ENV!r} not recognised -> falling back to SANDBOX (allowed: prod, sandbox)")
+    log("INFO", f"payouts go to bank={bank} url=https://{bank}.bank.example/v2/payouts")
+    out.flush()
+    n = 0
+    def payout():
+        global n
+        n += 1
+        log("INFO", f"payout txn=T{n:07d} merchant=M{n % 937:04d} amount={100 + n % 9000} bank={bank} status=200")
+    if LVL == "debug":
+        for sec in range(32):
+            t = time.time(); size = 0; i = 0
+            while size < 1_000_000:
+                line = f"poll queue=payouts shard={i % 16:02d} depth=0 lag_ms={i % 7} cursor=c{sec:02d}{i:06d}"
+                log("DEBUG", line); size += len(line) + 40; i += 1
+                if i % 60 == 0: payout()
+            out.flush(); time.sleep(max(0, 1 - (time.time() - t)))
+    while True:
+        for i in range(4): log("DEBUG", f"poll queue=payouts shard={i:02d} depth=0 lag_ms=2")
+        payout(); out.flush(); time.sleep(1)

@@ -1,0 +1,23 @@
+# SEC-305: ledger-db (port 5432) tak sirf lab65-settle namespace ka ledger-api aaye.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ledger-db-ingress
+  namespace: lab65
+spec:
+  podSelector:
+    matchLabels:
+      app: ledger-db
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: lab65-settle
+    - podSelector:
+        matchLabels:
+          app: ledger-api
+    ports:
+    - protocol: TCP
+      port: 5432

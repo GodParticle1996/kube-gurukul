@@ -196,6 +196,8 @@
       doc.kind === 'RoleBinding' ? ['subjects','roleRef'] : doc.kind === 'ValidatingWebhookConfiguration' ? ['webhooks'] : ['spec'];
     const field = extra(doc, ['apiVersion','kind','metadata', ...topKeys]);
     if (field) return strict(field);
+    // CRD: mission ka precheck jaanchta hai (versions, storage, storedVersions) — Pod wale spec checks yahan nahi lagte.
+    if (doc.kind === 'CustomResourceDefinition') return '';
     if (doc.kind === 'Secret' || doc.kind === 'ConfigMap') {
       for (const group of ['data','stringData']) {
         if (doc[group] != null && (typeof doc[group] !== 'object' || Array.isArray(doc[group]))) return `Error from server (BadRequest): ${group} must be a map of strings`;
@@ -502,6 +504,10 @@
       let error = validateDoc(doc, original) || spec.precheck?.(s, doc) || '';
       if (error.startsWith('\u0001')) error = decodeError(error, s, doc, viaApply, spec.file, s.cluster.manifest);
       if (error) return bad(error);
+      // detectUnchanged (opt-in): wahi file dobara apply → asli kubectl "unchanged" bolta hai, cluster kuch nahi badalta.
+      if (spec.detectUnchanged && viaApply && !s.cluster.deleted && goJSON(storedManifest(doc)) === goJSON(s.cluster.manifest)) {
+        s.cluster.lastApplied = fileDoc; return `${spec.resource}/${original.metadata.name} unchanged`;
+      }
       // Namespace ki policy ki Warning (jaise Pod Security "would violate") — scale mein template nahi jaata, toh warning nahi.
       const warning = verb === 'scaled' ? '' : spec.applyWarning?.(s, doc) || '';
       if (spec.manageDeletion && s.cluster.deleted) { s.cluster.deleted=false; verb='created'; }

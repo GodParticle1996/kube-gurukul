@@ -1,0 +1,180 @@
+{
+ "inc-sts-forced-rollback|t0": [
+  "kubectl describe sts ledger",
+  "kubectl describe pod ledger-2",
+  "kubectl get events",
+  "kubectl get pvc",
+  "kubectl get controllerrevisions",
+  "kubectl rollout history sts/ledger --revision=2",
+  "kubectl rollout undo sts/ledger",
+  "kubectl get pods -L controller-revision-hash",
+  "kubectl rollout history sts/ledger",
+  "kubectl rollout undo sts/ledger --to-revision=3",
+  "kubectl rollout restart sts/ledger",
+  "kubectl get pods -L controller-revision-hash",
+  "kubectl rollout status sts/ledger --timeout=10s",
+  "kubectl delete pod ledger-0",
+  "kubectl get pods -L controller-revision-hash",
+  "kubectl delete pvc data-ledger-2",
+  "kubectl logs ledger-2",
+  "kubectl delete pod ledger-2",
+  "kubectl rollout status sts/ledger --timeout=60s",
+  "kubectl get pods -L controller-revision-hash",
+  "kubectl apply -f ledger.yaml",
+  "kubectl get pods -L controller-revision-hash",
+  "kubectl delete sts ledger",
+  "kubectl get pods -L controller-revision-hash",
+  {
+   "edit": "ledger.yaml",
+   "change": [
+    [
+     "          value: strict\n",
+     "          value: safe\n"
+    ]
+   ]
+  },
+  "kubectl apply -f ledger.yaml",
+  "kubectl rollout status sts/ledger --timeout=60s",
+  "kubectl get pvc",
+  "kubectl apply -f ledger.yaml",
+  "kubectl delete pod ledger-2",
+  "kubectl rollout status sts/ledger --timeout=60s"
+ ],
+ "inc-netpol-and-or|t0": [
+  "kubectl get netpol",
+  "kubectl describe netpol ledger-db-ingress",
+  "kubectl get pods -A --show-labels",
+  "kubectl -n settle exec report-shell -- sh -c 'echo | nc -w 3 ledger-db.payments 5432'",
+  "kubectl exec report-shell -- nc -w 3 ledger-db.payments 5432",
+  "kubectl -n settle exec ledger-api -- nc -w 3 ledger-db 5432",
+  "kubectl -n settle exec ledger-api -- nc ledger-db.payments 5432",
+  {
+   "edit": "ledger-db-ingress.yaml",
+   "change": [
+    [
+     "    - namespaceSelector:\n        matchLabels:\n          kubernetes.io/metadata.name: settle\n",
+     ""
+    ]
+   ]
+  },
+  "kubectl apply -f ledger-db-ingress.yaml",
+  "kubectl -n settle exec report-shell -- sh -c 'echo | nc -w 3 ledger-db.payments 5432'",
+  "kubectl -n settle exec ledger-api -- sh -c 'echo | nc -w 3 ledger-db.payments 5432'",
+  {
+   "edit": "ledger-db-ingress.yaml",
+   "change": [
+    [
+     "    - podSelector:\n",
+     "    - namespaceSelector:\n        matchLabels:\n          team: settle\n      podSelector:\n"
+    ]
+   ]
+  },
+  "kubectl apply -f ledger-db-ingress.yaml",
+  "kubectl describe netpol ledger-db-ingress",
+  "kubectl -n settle exec report-shell -- sh -c 'echo | nc -w 3 ledger-db.payments 5432'",
+  "kubectl -n settle exec ledger-api -- sh -c 'echo | nc -w 3 ledger-db.payments 5432'",
+  "kubectl delete netpol ledger-db-ingress",
+  "kubectl -n settle exec report-shell -- sh -c 'echo | nc -w 3 ledger-db.payments 5432'",
+  "kubectl -n settle exec ledger-api -- sh -c 'echo | nc -w 3 ledger-db.payments 5432'",
+  "kubectl get netpol",
+  "kubectl label ns kube-system team=settle",
+  "kubectl -n mkt exec promo-bot -- wget -qO- ledger-db.payments:5432",
+  {
+   "edit": "ledger-db-ingress.yaml",
+   "change": [
+    [
+     "          team: settle\n",
+     "          kubernetes.io/metadata.name: settle\n"
+    ]
+   ]
+  },
+  "kubectl apply -f ledger-db-ingress.yaml",
+  "kubectl -n settle exec report-shell -- sh -c 'echo | nc -w 3 ledger-db.payments 5432'",
+  "kubectl -n settle exec ledger-api -- sh -c 'echo | nc -w 3 ledger-db.payments 5432'"
+ ],
+ "inc-crd-stored-versions|t0": [
+  "kubectl apply -f payroute-crd.yaml",
+  "kubectl get crd",
+  "kubectl api-resources --api-group=chaipay.io",
+  "kubectl get pr",
+  "kubectl get pr upi-hdfc -o yaml",
+  "kubectl delete crd payroutes.chaipay.io",
+  "kubectl delete pr --all",
+  "kubectl patch crd payroutes.chaipay.io --type=merge -p '{\"status\":{\"storedVersions\":[\"v1\"]}}'",
+  "kubectl patch crd payroutes.chaipay.io --subresource=status --type=merge -p '{\"status\":{\"storedVersions\":[\"v1\"]}}'",
+  "kubectl get crd payroutes.chaipay.io -o jsonpath='{.status.storedVersions}'",
+  "kubectl apply -f payroute-crd.yaml",
+  "kubectl get crd",
+  "kubectl get pr",
+  "kubectl get pr",
+  "kubectl get pr upi-hdfc -o yaml",
+  "kubectl apply -f migrate-payroutes.yaml",
+  "kubectl get storageversionmigrations",
+  "kubectl wait --for=condition=Succeeded storageversionmigration/payroutes-to-v1 --timeout=60s",
+  "kubectl get storageversionmigrations",
+  "kubectl apply -f payroute-crd.prev.yaml",
+  "kubectl apply -f migrate-payroutes.yaml",
+  "kubectl delete storageversionmigration payroutes-to-v1",
+  "kubectl get pr",
+  "kubectl get crd payroutes.chaipay.io -o jsonpath='{.status.storedVersions}'",
+  "kubectl apply -f payroute-crd.yaml",
+  "kubectl get pr",
+  "kubectl apply -f payroute-crd.prev.yaml",
+  "kubectl apply -f migrate-payroutes.yaml",
+  "kubectl get storageversionmigrations",
+  "kubectl describe storageversionmigration payroutes-to-v1",
+  "kubectl get storageversionmigrations",
+  "kubectl get storageversionmigrations",
+  "kubectl describe storageversionmigration payroutes-to-v1",
+  "kubectl get pr",
+  "kubectl apply -f payroute-crd.yaml",
+  "kubectl get pr"
+ ],
+ "inc-logs-rotated|t0": [
+  "kubectl get pods",
+  "kubectl logs settle-worker-774bb9d996-tlsjf",
+  "kubectl logs settle-worker-774bb9d996-tlsjf --previous",
+  "kubectl logs deploy/settle-worker --since=3h | grep WARN",
+  "kubectl logs deploy/settle-worker | wc -c",
+  "kubectl logs -f deploy/settle-worker",
+  "kubectl describe deploy settle-worker",
+  "kubectl exec deploy/settle-worker -- env",
+  "kubectl debug node/gurukul-worker -it --image=busybox:1.36",
+  "kubectl get --raw /api/v1/nodes/gurukul-worker/proxy/logs/pods/",
+  "kubectl get --raw /api/v1/nodes/gurukul-worker2/proxy/logs/pods/",
+  "kubectl get --raw /api/v1/nodes/gurukul-worker/proxy/logs/pods/payments_settle-worker-774bb9d996-tlsjf_8233c5c5-6200-440d-ba25-ae693c295bfb/worker/0.log.20261212-000858.gz",
+  "kubectl get --raw /api/v1/nodes/gurukul-worker/proxy/logs/pods/payments_settle-worker-774bb9d996-tlsjf_8233c5c5-6200-440d-ba25-ae693c295bfb/worker/0.log.20261212-000908 | grep -c WARN",
+  "kubectl set env deploy/settle-worker BANK_ENV=PROD",
+  "kubectl logs deploy/settle-worker | head -3",
+  "kubectl set env deploy/settle-worker BANK_ENV=prod",
+  "kubectl rollout status deploy/settle-worker",
+  "kubectl logs deploy/settle-worker | head -3",
+  "kubectl set env deploy/settle-worker BANK_ENV=prod LOG_LEVEL=info",
+  "kubectl rollout status deploy/settle-worker",
+  "kubectl logs deploy/settle-worker --tail=2",
+  {
+   "edit": "settle-worker.yaml",
+   "change": [
+    [
+     "          value: prod-v2\n",
+     "          value: prod\n"
+    ]
+   ]
+  },
+  "kubectl apply -f settle-worker.yaml",
+  "kubectl rollout status deploy/settle-worker",
+  "kubectl logs deploy/settle-worker | head -3",
+  {
+   "edit": "settle-worker.yaml",
+   "change": [
+    [
+     "          value: debug\n",
+     "          value: info\n"
+    ]
+   ]
+  },
+  "kubectl apply -f settle-worker.yaml",
+  "kubectl rollout status deploy/settle-worker",
+  "kubectl logs deploy/settle-worker | head -3"
+ ]
+}

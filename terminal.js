@@ -372,7 +372,15 @@ KG.renderers.terminal = function renderTerminal(stage, arena, onDone) {
       if (!(n >= 0)) n = 10;
       return { text: (name === 'head' ? lines.slice(0, n) : lines.slice(Math.max(0, lines.length - n))).join('\n') };
     }
-    if (name === 'wc') return { text: String(t.includes('-l') ? lines.filter((l, i) => l !== '' || i < lines.length - 1).length : text.split(/\s+/).filter(Boolean).length) };
+    if (name === 'wc') {
+      // asli wc: -l lines, -w words, -c bytes (stdin ke aakhir ki newline bhi ginti mein); bina flag → teeno.
+      const nl = lines.filter((l, i) => l !== '' || i < lines.length - 1).length;
+      const nw = text.split(/\s+/).filter(Boolean).length;
+      const nc = text ? new TextEncoder().encode(text.endsWith('\n') ? text : text + '\n').length : 0;
+      const fl = t.slice(1).join('');
+      const pick = [/l/.test(fl) && nl, /w/.test(fl) && nw, /c/.test(fl) && nc].filter(x => x !== false);
+      return { text: pick.length === 1 ? String(pick[0]) : (pick.length ? pick : [nl, nw, nc]).map(x => String(x).padStart(7)).join(' ') };
+    }
     if (name === 'sort') return { text: lines.slice().sort().join('\n') };
     if (name === 'uniq') return { text: lines.filter((l, i) => l !== lines[i - 1]).join('\n') };
     if (['less', 'more', 'cat', 'tee'].includes(name)) return { text };

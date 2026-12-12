@@ -1,0 +1,32 @@
+# pay-router inhi se bank chunta hai. Saal bhar pehle v1alpha1 mein bane.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab66
+---
+apiVersion: chaipay.io/v1alpha1
+kind: PayRoute
+metadata:
+  name: upi-hdfc
+  namespace: lab66
+spec:
+  bank: hdfc
+  weight: 60
+---
+apiVersion: chaipay.io/v1alpha1
+kind: PayRoute
+metadata:
+  name: upi-icici
+  namespace: lab66
+spec:
+  bank: icici
+  weight: 30
+---
+apiVersion: chaipay.io/v1alpha1
+kind: PayRoute
+metadata:
+  name: card-axis
+  namespace: lab66
+spec:
+  bank: axis
+  weight: 10

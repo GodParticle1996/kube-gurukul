@@ -1,0 +1,108 @@
+{
+ "inc-sts-forced-rollback|t0": [
+  "kubectl logs ledger-2",
+  "kubectl delete pod ledger-2",
+  "kubectl rollout status sts/ledger --timeout=30s",
+  {
+   "edit": "ledger.yaml",
+   "change": [
+    [
+     "          value: strict\n",
+     "          value: safe\n"
+    ]
+   ]
+  },
+  "kubectl diff -f ledger.yaml",
+  "kubectl apply -f ledger.yaml",
+  "kubectl rollout status sts/ledger"
+ ],
+ "inc-sts-forced-rollback|t1": [
+  "kubectl logs ledger-2 --previous",
+  {
+   "edit": "ledger.yaml",
+   "change": [
+    [
+     "          value: strict\n",
+     "          value: safe\n"
+    ]
+   ]
+  },
+  "kubectl apply -f ledger.yaml",
+  "kubectl scale sts ledger --replicas=2",
+  "kubectl get pods",
+  "kubectl scale sts ledger --replicas=3",
+  "kubectl rollout status sts/ledger --timeout=60s"
+ ],
+ "inc-netpol-and-or|t0": [
+  "kubectl describe networkpolicy ledger-db-ingress",
+  {
+   "edit": "ledger-db-ingress.yaml",
+   "change": [
+    [
+     "          kubernetes.io/metadata.name: settle\n",
+     "          team: settle\n"
+    ],
+    [
+     "    - podSelector:\n",
+     "      podSelector:\n"
+    ]
+   ]
+  },
+  "kubectl apply -f ledger-db-ingress.yaml",
+  "kubectl -n settle exec ledger-api -- sh -c 'echo | nc -w 3 ledger-db.payments 5432'",
+  "kubectl label ns settle team=settle",
+  "kubectl --namespace=settle exec ledger-api -- nc -w3 ledger-db.payments.svc.cluster.local 5432",
+  "kubectl -n settle exec -it report-shell -- sh -c 'echo | nc -w 3 10.96.81.44 5432'"
+ ],
+ "inc-netpol-and-or|t1": [
+  "kubectl get netpol ledger-db-ingress -o yaml",
+  {
+   "edit": "ledger-db-ingress.yaml",
+   "change": [
+    [
+     "    - podSelector:\n        matchLabels:\n          app: ledger-api\n",
+     ""
+    ],
+    [
+     "          kubernetes.io/metadata.name: settle\n",
+     "          kubernetes.io/metadata.name: settle\n      podSelector:\n        matchLabels:\n          app: ledger-api\n"
+    ]
+   ]
+  },
+  "kubectl apply -f ledger-db-ingress.yaml",
+  "kubectl -n settle exec report-shell -- sh -c 'echo | nc -w 3 ledger-db.payments 5432'",
+  "kubectl -n settle exec ledger-api -- sh -c 'echo | nc -w 3 ledger-db.payments 5432'"
+ ],
+ "inc-crd-stored-versions|t0": [
+  "kubectl get crd payroutes.chaipay.io -o jsonpath='{.status.storedVersions}'",
+  "kubectl apply -f migrate-payroutes.yaml",
+  "kubectl get storageversionmigrations",
+  "kubectl get pr",
+  "kubectl get storageversionmigrations",
+  "kubectl patch crd payroutes.chaipay.io --subresource=status --type=merge -p '{\"status\":{\"storedVersions\":[\"v1\"]}}'",
+  "kubectl apply -f payroute-crd.yaml",
+  "kubectl apply -f payroute-crd.yaml",
+  "kubectl get payroutes.chaipay.io"
+ ],
+ "inc-logs-rotated|t0": [
+  "kubectl get pods -o wide",
+  "kubectl get pod settle-worker-774bb9d996-tlsjf -o jsonpath='{.spec.nodeName}'",
+  "kubectl get --raw /api/v1/nodes/gurukul-worker/proxy/logs/pods/",
+  "kubectl get --raw /api/v1/nodes/gurukul-worker/proxy/logs/pods/payments_settle-worker-774bb9d996-tlsjf_8233c5c5-6200-440d-ba25-ae693c295bfb/worker/0.log.20261212-000858.gz | zcat | grep WARN",
+  {
+   "edit": "settle-worker.yaml",
+   "change": [
+    [
+     "          value: prod-v2\n",
+     "          value: prod\n"
+    ],
+    [
+     "        - name: LOG_LEVEL\n          value: debug\n",
+     ""
+    ]
+   ]
+  },
+  "kubectl apply -f settle-worker.yaml",
+  "kubectl logs -l app=settle-worker --tail=3"
+ ]
+}

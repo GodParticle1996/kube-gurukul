@@ -24,7 +24,7 @@ Content add karne ke baad: **`node validate.js`** chalao (structure + engine + s
 
 ## Kya hai isme
 
-- **12 tracks, 124 levels** — har track ka boss level + certificate:
+- **12 tracks, 128 levels** — har track ka boss level + certificate:
   - 🌱 **Beginner (8):** Docker→K8s, Control Plane (API Server/etcd/Scheduler/Controller
     Manager), Worker Nodes (kubelet/kube-proxy), Pods, Deployments, Services,
     ConfigMaps/Secrets/Namespaces, Boss: Pehla Deploy
@@ -55,11 +55,12 @@ Content add karne ke baad: **`node validate.js`** chalao (structure + engine + s
     `enableServiceLinks`, stuck `Terminating` + finalizers + Multi-Attach, packet ka safar
     (CNI → kube-proxy → CoreDNS), cluster maintenance (**PDB slider lab** + etcd restore),
     certificates & kubeconfig, CKS hardening, Boss: teen bimari ek cluster
-  - 🚨 **Prod Incidents — ChaiPay ki raatein (44)** — *hamesha unlocked:* asli production
+  - 🚨 **Prod Incidents — ChaiPay ki raatein (48)** — *hamesha unlocked:* asli production
     incidents (Reddit, GitHub issues, postmortems se) — har level ek raat ki kahani, terminal
     mission, hint seedhi (hint 1 → hint 2 → 📖 poora solution "kyun" ke saath), aur saath mein
-    ek asli kind lab (labs 20–63). Topics: probes, Secrets, Jobs, StatefulSet, PDB/drain,
-    NetworkPolicy, HPA, RBAC, quota, taints/spread, finalizers, webhooks, PSA, CronJob, keep-alive.
+    ek asli kind lab (labs 20–67). Topics: probes, Secrets, Jobs, StatefulSet, PDB/drain,
+    NetworkPolicy, HPA, RBAC, quota, taints/spread, finalizers, webhooks, PSA, CronJob, keep-alive,
+    StatefulSet forced rollback, CRD storedVersions, log rotation.
 
   **Production ke kaam (2026-11)** — chaar naye tracks, sab ek hi company "ChaiPay" (EKS cluster `chaipay-prod`) ki kahani,
   *hamesha unlocked*, production job + interview ke liye:
@@ -106,7 +107,7 @@ Content add karne ke baad: **`node validate.js`** chalao (structure + engine + s
   saath mein poora map, X vs Y table, production gotchas, YAML aur related levels/labs.
   Topic practice ya 8-scenario mixed round khelo; galat jawab Revision Dojo card banta hai
 
-- **🧪 Real Cluster Labs — 63 folders** in [`real-labs/`](real-labs/README.md) (saare 63 asli kind cluster par test hue; labs 20–63 Prod Incidents track ke —
+- **🧪 Real Cluster Labs — 67 folders** in [`real-labs/`](real-labs/README.md) (saare 67 asli kind cluster par test hue; labs 20–67 Prod Incidents track ke —
   aakhri baar 2026-11-24 par Kubernetes v1.37 + Helm 4; Lab 16–19: `kubectl debug`, CPU throttling, admission policy, quarantine): broken scenario,
   expected output, hints, `verify.sh`, `solution/` aur cleanup. Docker + kind/minikube +
   kubectl chahiye; Helm lab ke liye Helm bhi. Browser commands dikhata hai; commands tumhare

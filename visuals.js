@@ -2290,3 +2290,67 @@ VISUALS['inc-etp-local'] = {
     ],
   },
 };
+VISUALS['inc-sts-forced-rollback'] = {
+  t: 'Undo ho gaya, phir bhi ledger-2 gira', scene: {
+    nodes: [
+      { id: 'tpl', col: 0, row: 0, icon: '📄', label: 'template (safe)' },
+      { id: 'ctl', col: 1, row: 0, icon: '⚙️', label: 'sts controller' },
+      { id: 'p2', col: 2, row: 0, icon: '💥', label: 'ledger-2 (strict)' },
+      { id: 'pvc', col: 2, row: 1, icon: '💾', label: 'data-ledger-2' },
+    ],
+    steps: [
+      { from: 'tpl', to: 'ctl', label: 'undo', say: 'rollout undo ne template wapas safe kar diya. "rolled back" aaya.', tone: 'info' },
+      { from: 'ctl', to: 'p2', label: 'intezaar', say: 'OrderedReady: controller ledger-2 ke Ready hone ka intezaar karta hai. Controller toote ledger-2 ko khud nahi badalta.', tone: 'bad' },
+      { from: 'ctl', to: 'p2', label: 'delete pod', say: 'Forced rollback: ledger-2 delete karo. Naya ledger-2 safe template se banta hai.', tone: 'good' },
+      { from: 'p2', to: 'pvc', label: 'wahi disk', say: 'PVC wahi rehta hai. Naya Pod usi disk se judta hai, data safe.', tone: 'good' },
+    ],
+  },
+};
+VISUALS['inc-netpol-and-or'] = {
+  t: 'Ek dash ne darwaaza khol diya', scene: {
+    nodes: [
+      { id: 'shell', col: 0, row: 0, icon: '🐚', label: 'settle/report-shell' },
+      { id: 'api', col: 0, row: 1, icon: '💳', label: 'settle/ledger-api' },
+      { id: 'pol', col: 1, row: 0, icon: '🚪', label: 'ledger-db-ingress' },
+      { id: 'db', col: 2, row: 0, icon: '🗄️', label: 'ledger-db :5432' },
+    ],
+    steps: [
+      { from: 'api', to: 'pol', label: 'darwaaza 1', say: 'Policy ke from mein do "-" items: har item ek alag darwaaza (OR). Pehla: settle namespace ka koi bhi Pod.', tone: 'info' },
+      { from: 'shell', to: 'pol', label: 'andar!', say: 'report-shell bhi settle mein hai, toh pehle darwaaze se ledger-db tak pahuncha. Pentest ne yahi pakda.', tone: 'bad' },
+      { from: 'pol', to: 'db', label: 'ek peer', say: 'Fix: doosre selector ke aage ka "-" hatao. Ek peer mein dono selectors = AND: settle namespace KA ledger-api.', tone: 'good' },
+      { from: 'api', to: 'pol', label: 'sirf api', say: 'Ab ledger-api andar, report-shell aur mkt/promo-bot bahar. Dono taraf nc se jaancho.', tone: 'good' },
+    ],
+  },
+};
+VISUALS['inc-crd-stored-versions'] = {
+  t: 'Purana version hatao, CI laal', scene: {
+    nodes: [
+      { id: 'ci', col: 0, row: 0, icon: '🧪', label: 'CI: crd sirf v1' },
+      { id: 'api', col: 1, row: 0, icon: '🛂', label: 'API server' },
+      { id: 'etcd', col: 2, row: 0, icon: '🗄️', label: 'etcd: v1alpha1 data' },
+      { id: 'svm', col: 1, row: 1, icon: '🔁', label: 'migration (SVM)' },
+    ],
+    steps: [
+      { from: 'ci', to: 'api', label: 'v1alpha1 hatao', say: 'CI v1alpha1 hatana chahta hai. API storedVersions dekhta hai: ["v1alpha1","v1"]. Mana.', tone: 'bad' },
+      { from: 'api', to: 'etcd', label: 'purana data', say: 'Storage version v1 hone ke baad bhi purane PayRoutes etcd mein v1alpha1 mein pade hain. Kisi ne unhe dobara nahi likha.', tone: 'info' },
+      { from: 'svm', to: 'etcd', label: 'dobara likho', say: 'StorageVersionMigration har PayRoute ko v1 mein dobara likhwata hai. Succeeded ke baad storedVersions ["v1"].', tone: 'good' },
+      { from: 'ci', to: 'api', label: 'ab chalega', say: 'Ab koi data v1alpha1 mein nahi. CI ki file apply hoti hai, aur PayRoutes salamat.', tone: 'good' },
+    ],
+  },
+};
+VISUALS['inc-logs-rotated'] = {
+  t: 'WARN kahan gaya?', scene: {
+    nodes: [
+      { id: 'app', col: 0, row: 0, icon: '🐍', label: 'settle-worker' },
+      { id: 'cur', col: 1, row: 0, icon: '📄', label: '0.log (abhi)' },
+      { id: 'gz', col: 1, row: 1, icon: '🗜️', label: '0.log.*.gz' },
+      { id: 'you', col: 2, row: 0, icon: '🧑‍💻', label: 'kubectl logs' },
+    ],
+    steps: [
+      { from: 'app', to: 'gz', label: 'startup WARN', say: 'Startup par WARN: BANK_ENV=prod-v2 pehchana nahi, SANDBOX par chala gaya. Saath mein ~1 MB/sec DEBUG.', tone: 'bad' },
+      { from: 'cur', to: 'gz', label: '10Mi: ghumao', say: 'Kubelet 10Mi par file ghuma deta hai. 20 second mein WARN wali file .gz ban gayi.', tone: 'info' },
+      { from: 'cur', to: 'you', label: 'sirf 0.log', say: 'kubectl logs sirf abhi wali file (0.log) padhta hai. Isliye grep WARN khaali aaya.', tone: 'bad' },
+      { from: 'gz', to: 'you', label: 'get --raw | zcat', say: 'Node ki purani files: kubectl get --raw /api/v1/nodes/NODE/proxy/logs/pods/... | zcat. WARN mil gaya.', tone: 'good' },
+    ],
+  },
+};

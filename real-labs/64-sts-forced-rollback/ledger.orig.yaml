@@ -1,0 +1,48 @@
+# ledger — ChaiPay ka hisaab-kitaab. 3 copies, har copy ki apni disk (PVC).
+# 23:00 CI deploy (OPS-431): "LEDGER_MODE strict karo, naye audit ke liye".
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: ledger
+  namespace: lab64
+spec:
+  serviceName: ledger
+  replicas: 3
+  selector:
+    matchLabels:
+      app: ledger
+  template:
+    metadata:
+      labels:
+        app: ledger
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+      - name: ledger
+        image: python:3.12-alpine
+        command: [python, /code/server.py]
+        env:
+        - name: LEDGER_MODE
+          value: strict
+        readinessProbe:
+          httpGet:
+            path: /
+            port: 8080
+          periodSeconds: 2
+        volumeMounts:
+        - name: code
+          mountPath: /code
+        - name: data
+          mountPath: /data
+      volumes:
+      - name: code
+        configMap:
+          name: ledger-code
+  volumeClaimTemplates:
+  - metadata:
+      name: data
+    spec:
+      accessModes: [ReadWriteOnce]
+      resources:
+        requests:
+          storage: 64Mi

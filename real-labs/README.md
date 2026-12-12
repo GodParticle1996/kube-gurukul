@@ -3,8 +3,8 @@
 **Simulator mein seekha, ab asli cluster par karo.** Har lab ek *toota hua* production scenario hai:
 tum diagnose karte ho, fix karte ho, aur `./verify.sh` batata hai ki sach mein theek hua — ❌ par **hint** milta hai, jawab nahi.
 
-> ✅ **Saare 63 labs** ek asli 3-node **kind** cluster par chala ke test kiye gaye hain — broken state, beech ke fixes,
-> solution, aur `verify.sh` (fix se pehle ❌, baad mein ✅). Labs 20–23 (🚨 Prod Incidents) ka test: **2026-12-03**, labs 24–31: **2026-12-04**, labs 32–35: **2026-12-05**, labs 36–39: **2026-12-06**, labs 40–47: **2026-12-07 aur 08**, labs 48–51: **2026-12-08 aur 09**, labs 52–55: **2026-12-09**, labs 56–59 aur 60–63: **2026-12-09** (har doosra sahi fix aur lubhaane wale galat fix bhi). Labs 01–19 ka aakhri poora test: **2026-11-24** — kind v0.33.0,
+> ✅ **Saare 67 labs** ek asli 3-node **kind** cluster par chala ke test kiye gaye hain — broken state, beech ke fixes,
+> solution, aur `verify.sh` (fix se pehle ❌, baad mein ✅). Labs 20–23 (🚨 Prod Incidents) ka test: **2026-12-03**, labs 24–31: **2026-12-04**, labs 32–35: **2026-12-05**, labs 36–39: **2026-12-06**, labs 40–47: **2026-12-07 aur 08**, labs 48–51: **2026-12-08 aur 09**, labs 52–55: **2026-12-09**, labs 56–59 aur 60–63: **2026-12-09**, labs 64–67: **2026-12-12** (har doosra sahi fix aur lubhaane wale galat fix bhi). Labs 01–19 ka aakhri poora test: **2026-11-24** — kind v0.33.0,
 > Kubernetes v1.37.0, kubectl v1.37.2, Helm v4.3.2, Docker 29.1.3. (Lab 01–15 pehle Kubernetes v1.32 par bhi chale the.)
 
 
@@ -105,6 +105,10 @@ kubectl label node minikube-m03 gurukul/zone=zone-b disktype=ssd
 | 61 | [Ek bank ki galti, 9 banks ruke](61-indexed-job/) | Indexed Job `backoffLimitPerIndex` + `FailIndex` | backoffLimit badhao, ya har shard ka apna budget? (baad mein `./cleanup.sh`) |
 | 62 | [Sale ke beech CPU kam](62-inplace-resize/) | CPU throttling + in-place resize | File badal ke restart, ya chalte Pod ka resize? |
 | 63 | [Bank ki aadhi payments gayab](63-etp-local/) | `externalTrafficPolicy: Local` + anti-affinity | Cluster karo, ya Pods ko har node par baanto? (2 workers chahiye; baad mein `./cleanup.sh`) |
+| 64 | [Undo ho gaya, phir bhi ledger-2 gira](64-sts-forced-rollback/) | StatefulSet forced rollback | Undo phir se, ya pehle file theek karke atka Pod delete? |
+| 65 | [Ek dash ne darwaaza khol diya](65-netpol-and-or/) | NetworkPolicy ka AND vs OR (YAML `-`) | Policy hatao, ya do selectors ek hi item mein? |
+| 66 | [Purana version hatao, CI laal](66-crd-stored-versions/) | CRD `storedVersions` + StorageVersionMigration | storedVersions patch karo, ya pehle data migrate? (baad mein `./cleanup.sh`) |
+| 67 | [WARN kahan gaya?](67-logs-rotated/) | Kubelet log rotation + node ki purani log files | `kubectl logs` par bharosa, ya node ki `.gz` files? |
 
 **Suggested order:** 01 → 02 → 03 → 04 → 05 (troubleshooting ki neev) · phir jo production mein chahiye.
 Lab 16–19 app ke **🛠️ Day-2 Ops** aur **🛡️ Security** tracks ke saath chalte hain — pehle woh level khelo, phir lab.
